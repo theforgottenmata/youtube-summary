@@ -1,0 +1,44 @@
+{
+  "_note": "SYNTETICKÁ FIXTURE: tvar odpovídá popisu testu, obsah segmentů je vymyšlený a nepochází z videa.",
+  "name": "batches/synthetic-test",
+  "state": "JOB_STATE_SUCCEEDED",
+  "model": "models/gemini-4-hydrogen",
+  "dest": {
+    "inlinedResponses": [
+      {
+        "response": {
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "parts": [
+                  {
+                    "text": "{\"segments\":[]}"
+                  }
+                ]
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 88412,
+            "candidatesTokenCount": 6,
+            "thoughtsTokenCount": 7565,
+            "totalTokenCount": 95983,
+            "promptTokensDetails": [
+              {
+                "modality": "TEXT",
+                "tokenCount": 240
+              },
+              {
+                "modality": "VIDEO",
+                "tokenCount": 88172
+              }
+            ]
+          },
+          "modelVersion": "gemini-4-hydrogen"
+        }
+      }
+    ]
+  }
+}

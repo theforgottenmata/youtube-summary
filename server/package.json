@@ -1,0 +1,24 @@
+{
+  "name": "pke-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Personal Knowledge Engine – prototyp importu a uložení analýzy videa",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
+    "validate-result": "node src/cli/validate-result.ts",
+    "import-result": "node --env-file-if-exists=.env src/cli/import-result.ts"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

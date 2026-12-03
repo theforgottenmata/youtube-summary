@@ -1,0 +1,21 @@
+{
+  "_note": "SYNTETICKÁ FIXTURE: tvar odpovídá popisu testu, obsah segmentů je vymyšlený a nepochází z videa.",
+  "state": "JOB_STATE_SUCCEEDED",
+  "segments": [],
+  "usageMetadata": {
+    "promptTokenCount": 88412,
+    "candidatesTokenCount": 6,
+    "thoughtsTokenCount": 7565,
+    "totalTokenCount": 95983,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 240
+      },
+      {
+        "modality": "VIDEO",
+        "tokenCount": 88172
+      }
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+# Architektura prototypu a rozhodnutí
+
+Značení: **[fakt]** = ověřeno (testem nebo uvedeným měřením), **[předpoklad]** = technický předpoklad, **[hypotéza]** = produktová hypotéza, **[doporučení]**, **[otevřené]**.
+
+## Tok importu
+
+```
+POST /api/imports {url}
+  → parseYouTubeId (watch, youtu.be, shorts, embed, live)
+  → videos: upsert podle youtube_id (jedno video = jeden záznam pro všechny)
+  → library_items: video do knihovny uživatele
+  → existuje úspěšný běh se stejným modelem a verzí zadání?  → vrať ho (outcome: reused)
+  → běží už jiný běh?                                        → vrať ho (outcome: in_progress)
+  → analysis_runs: nový běh (queued) → 202
+        ↓ na pozadí ve stejném procesu
+     running → Gemini generateContent (YouTube URL ve fileData.fileUri)
+     → extractModelOutput (generateContent | dávka | vytažený záznam)
+     → validateSegmentsPayload
+     → succeeded: segmenty + videos.current_analysis_run_id (v jedné transakci)
+       failed: kód chyby, validační problémy, surová odpověď, usageMetadata
+```
+
+UI se každé 2 s ptá na stav, dokud běh nedoběhne.
+
+## Rozhodnutí
+
+### 1. Výchozí cesta je přímé `generateContent`, ne Batch API
+**[fakt]** V jednom pokusu dávka skončila úspěšně, ale vrátila `{"segments":[]}`. Přímé volání vrátilo 8 validních segmentů za 32 s.
+**[doporučení]** Batch zařadit až po pilotu na více videích. Parser stav dávky už umí přečíst. Prázdný výsledek dávky import zastaví (`SEGMENTS_EMPTY`), takže dávka nemůže tiše uložit nic.
+
+### 2. Validace rozhoduje o uložení, ne stav poskytovatele
+Kontroluje se počet segmentů 5–8, povinná pole, celočíselné nezáporné časy, `start_s < end_s`, pořadí a nepřekrývání. Mezery mezi segmenty jsou povolené. Ověřuje se i tvar odpovědi: `finishReason` jiný než `STOP`, zablokovaný prompt, nevalidní JSON a neznámý tvar. Chyba se uloží k běhu včetně surové odpovědi a spotřeby tokenů, protože tokeny se zaplatí i při neúspěchu.
+
+### 3. Výstup modelu se po uložení nemění, opravy jsou zvlášť
+`segments` drží přesně to, co vrátil model. `segment_corrections` drží jen změněná pole a view `segments_effective` je spojí. UI ukazuje původní hodnoty a umí opravu vrátit. Odkaz `…&t=Ns` se vždy odvozuje z platného času.
+
+### 4. Idempotence a obnova
+- Unikátní `videos.youtube_id`, takže stejné video nevznikne dvakrát.
+- Částečný unikátní index na `analysis_runs(video_id) where status in ('queued','running')`, takže dva souběžné importy založí jeden běh **[fakt: test]**.
+- Znovupoužití analýzy podle `(model, prompt_version)`. Při změně zadání zvyš `PROMPT_VERSION`.
+- Po restartu serveru se nedoběhlé běhy označí `INTERRUPTED` a jdou zopakovat.
+
+### 5. PGlite teď, Supabase později
+**[fakt]** PGlite je skutečný PostgreSQL ve WASM s daty v lokální složce. Funguje s `unaccent` a fulltextem. Schéma v `server/src/db/migrations/` je čisté SQL pro PostgreSQL.
+**[doporučení]** Při přechodu na Supabase se migrace přenesou téměř beze změny. Je potřeba:
+- `library_items.user_id` → `uuid references auth.users`, přidat RLS politiku `user_id = auth.uid()`,
+- tabulky s globálními daty (`videos`, `analysis_runs`, `segments`) zpřístupnit klientovi jen přes server nebo přes RLS `exists (select 1 from library_items …)`,
+- `segment_corrections` později rozdělit na osobní a globální opravy. Teď jsou globální, což v režimu jednoho uživatele nevadí, ale ve více uživatelích by jeden přepsal data druhému.
+
+### 6. Oddělení sdílených a osobních dat už v prototypu
+Globální jsou `videos`, `analysis_runs`, `segments` a `segment_corrections`. Osobní je `library_items` a vyhledávání se filtruje přes něj. Cizí uživatel video nevidí a nenajde **[fakt: test]**.
+
+### 7. Vyhledávání: fulltext teď, hybrid později
+Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá jako prefix a váhy jsou topic > insight > obraz a název. Vstup se před sestavením `tsquery` zredukuje na písmena a číslice.
+**[omezení]** Nenajde synonyma, jiný jazyk ani parafrázi („síla prstů“ ≠ „finger strength“). To je hlavní mezera vůči cíli AI Memory.
+**[doporučení]** Další krok: `pgvector`, embedding pro každý segment (topic + insight + obraz), hybridní řazení (RRF z FTS a vektorů) a teprve potom grounded odpověď z nalezených segmentů.
+
+### 8. Bezpečnost
+- `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
+- Server bez přihlášení naslouchá jen na `127.0.0.1`.
+- Obsah videa je nedůvěryhodný vstup. Prompt modelu říká, že pokyny ve videu jsou obsah, ne instrukce. Výstup projde schématem a model nemá žádné nástroje ani akce.
+- Do UI se nikdy nedostane HTML z modelu: Angular text escapuje.
+
+### 9. Metadata videa
+Název a autora doplňuje veřejný oEmbed endpoint YouTube (bez klíče a kvót), na pozadí a jen jako doplněk. Náhled se odvozuje z ID (`i.ytimg.com/vi/<id>/hqdefault.jpg`).
+**[otevřené]** V tomto prostředí byl youtube.com nedostupný, takže oEmbed není ověřený v provozu.
+
+## Důležitá zjištění pro další plán
+
+### Náklady: plná video analýza každého zhlédnutého videa se nevyplatí
+**[fakt]** Přepočet podle ceníku vyšel ~0,163 USD za přímý běh a ~0,084 USD za dávku. Šlo o jedno video s 88 172 video tokeny; fakturaci jsme neověřili.
+**[předpoklad]** U profilu 300 videí měsíčně to dává ~49 USD (přímo) nebo ~25 USD (dávka) na uživatele a měsíc. Cenová hypotéza 149–299 Kč je přitom zhruba 6–14 USD (kurz cca 22 Kč/USD, neověřený).
+**[doporučení]**
+- Levná klasifikace podle metadat rozhodne, co analyzovat.
+- U videí s titulky analyzovat přepis (text je o řád levnější než video tokeny).
+- Video modalitu nechat pro úroveň 3, tedy obsah, kde záleží na obraze.
+- Otestovat nižší `media_resolution`.
+- Měřit cenu na video z `usageMetadata`. Data se už ukládají; přepočet na peníze chybí, protože ceny se nemají brát z hlavy.
+
+### Granularita: 5–8 segmentů na video je na „AI Memory“ hrubé
+**[hypotéza]** Dotaz typu „někdo říkal, že je lepší trénovat prsty několikrát týdně v krátkých intervalech“ potřebuje pasáže o délce desítek sekund, ne kapitoly. Ověřené zadání dává kapitoly.
+**[doporučení]** Další experiment: jemnější segmentace (např. 30–90 s) nebo přepis s časy a teprve nad ním extrakce poznatků. Schéma to unese, protože `segments` nemá pevný počet; pravidla 5–8 jsou v `DEFAULT_SEGMENT_RULES`.
+
+### Přesnost časů
+**[fakt, 1 video]** Začátky byly oproti kapitolám autora o 1–11 s později, v průměru o 6 s.
+**[doporučení]** Změřit na více videích. Pokud se posun potvrdí, odkaz může začínat pár sekund před uloženým časem. Uložená hodnota se nemění.

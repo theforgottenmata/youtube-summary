@@ -1,0 +1,33 @@
+{
+  "_note": "SYNTETICKÁ FIXTURE: tvar odpovídá popisu testu, obsah segmentů je vymyšlený a nepochází z videa.",
+  "candidates": [
+    {
+      "content": {
+        "role": "model",
+        "parts": [
+          {
+            "text": "{\"segments\": [{\"start_s\": 0, \"end_s\": 41, \"topic\": \"Úvod\", \"insight\": \"Syntetický text: autor představuje téma síly prstů.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 1.\"}, {\"start_s\": 41, \"end_s\": 118, \"topic\": \"Hangboard základy\", \"insight\": \"Syntetický text: max hangs na hangboardu s krátkými sériemi.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 2.\"}, {\"start_s\": 118, \"end_s\": 205, \"topic\": \"Frekvence tréninku\", \"insight\": \"Syntetický text: krátké intervaly několikrát týdně.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 3.\"}, {\"start_s\": 205, \"end_s\": 290, \"topic\": \"Regenerace\", \"insight\": \"Syntetický text: pauza mezi sériemi a mezi tréninky.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 4.\"}, {\"start_s\": 290, \"end_s\": 362, \"topic\": \"Technika úchopu\", \"insight\": \"Syntetický text: rozdíl mezi open hand a crimp úchopem.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 5.\"}, {\"start_s\": 362, \"end_s\": 430, \"topic\": \"Progrese\", \"insight\": \"Syntetický text: postupné přidávání zátěže.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 6.\"}, {\"start_s\": 430, \"end_s\": 497, \"topic\": \"Časté chyby\", \"insight\": \"Syntetický text: příliš velký objem na začátku.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 7.\"}, {\"start_s\": 497, \"end_s\": 540, \"topic\": \"Shrnutí\", \"insight\": \"Syntetický text: shrnutí hlavních bodů.\", \"visual_evidence\": \"Syntetický popis obrazu segmentu 8.\"}]}"
+          }
+        ]
+      },
+      "finishReason": "STOP"
+    }
+  ],
+  "usageMetadata": {
+    "promptTokenCount": 88412,
+    "candidatesTokenCount": 1203,
+    "thoughtsTokenCount": 5746,
+    "totalTokenCount": 95361,
+    "promptTokensDetails": [
+      {
+        "modality": "TEXT",
+        "tokenCount": 240
+      },
+      {
+        "modality": "VIDEO",
+        "tokenCount": 88172
+      }
+    ]
+  },
+  "modelVersion": "gemini-4-hydrogen"
+}

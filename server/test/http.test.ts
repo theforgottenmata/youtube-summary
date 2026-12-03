@@ -1,0 +1,78 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
+import type { PGlite } from '@electric-sql/pglite';
+import { openDatabase } from '../src/db/database.ts';
+import { Repository } from '../src/db/repository.ts';
+import { ImportService } from '../src/import/import-service.ts';
+import { createApp } from '../src/http/app.ts';
+import { fixture, StubAnalyzer } from './helpers.ts';
+
+let db: PGlite;
+let server: Server;
+let service: ImportService;
+let base: string;
+
+before(async () => {
+  db = await openDatabase(null);
+  const repository = new Repository(db);
+  service = new ImportService({ repository, analyzer: new StubAnalyzer(fixture('api-generate-content.synthetic.json')) });
+  server = createApp({ service, repository, userId: 'local', model: 'stub-model', staticDir: null });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(async () => {
+  server.close();
+  await db.close();
+});
+
+async function api(path: string, init?: RequestInit) {
+  const res = await fetch(base + path, init);
+  return { status: res.status, body: (await res.json()) as any };
+}
+const post = (path: string, body: unknown) =>
+  api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+test('průchod: import → stav → detail → hledání → odkaz na zdroj', async () => {
+  const created = await post('/api/imports', { url: 'https://youtu.be/TESTVIDEO01' });
+  assert.equal(created.status, 202);
+  assert.equal(created.body.outcome, 'started');
+  await service.whenIdle();
+
+  const library = await api('/api/library');
+  assert.equal(library.body.items.length, 1);
+  assert.equal(library.body.items[0].status, 'succeeded');
+  assert.equal(library.body.items[0].segmentCount, 8);
+
+  const detail = await api(`/api/videos/${created.body.video.id}`);
+  assert.equal(detail.body.segments.length, 8);
+  assert.equal(detail.body.segments[2].url, 'https://www.youtube.com/watch?v=TESTVIDEO01&t=118s');
+  assert.equal(detail.body.runs[0].usage.videoTokens, 88172);
+  assert.equal(detail.body.runs[0].raw_response, undefined, 'surová odpověď se v detailu neposílá');
+
+  const search = await api('/api/search?q=' + encodeURIComponent('krátké intervaly'));
+  assert.equal(search.body.results[0].url, 'https://www.youtube.com/watch?v=TESTVIDEO01&t=118s');
+
+  const again = await post('/api/imports', { url: 'TESTVIDEO01' });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.outcome, 'reused');
+
+  const segmentId = detail.body.segments[2].id;
+  const corrected = await api(`/api/segments/${segmentId}/correction`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ start_s: 120 }),
+  });
+  assert.equal(corrected.status, 200);
+  assert.equal(corrected.body.segment.url, 'https://www.youtube.com/watch?v=TESTVIDEO01&t=120s');
+  assert.equal(corrected.body.segment.original.startS, 118);
+});
+
+test('chybové odpovědi', async () => {
+  assert.equal((await post('/api/imports', { url: 'https://example.com' })).body.error.code, 'INVALID_URL');
+  assert.equal((await post('/api/imports', {})).status, 400);
+  assert.equal((await api('/api/imports', { method: 'POST', body: 'x' })).status, 415);
+  assert.equal((await api('/api/videos/00000000-0000-0000-0000-000000000000')).status, 404);
+  assert.equal((await api('/api/nope')).status, 404);
+});
