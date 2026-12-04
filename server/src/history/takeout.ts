@@ -1,7 +1,8 @@
 import { parseYouTubeId } from '../domain/youtube.ts';
+import { isTakeoutHtml, parseTakeoutHtmlItems } from './takeout-html.ts';
 
 /**
- * Parser historie sledování YouTube z Google Takeout (formát JSON).
+ * Parser historie sledování YouTube z Google Takeout (formát JSON; HTML převádí takeout-html.ts).
  *
  * Očekávaný tvar (ověřeno z komunitních popisů, ne z oficiální specifikace):
  *   [{ "header": "YouTube", "title": "Watched …", "titleUrl": "https://www.youtube.com/watch?v=…",
@@ -47,10 +48,10 @@ export class TakeoutFormatError extends Error {
 }
 
 /**
- * Lokalizované předpony titulku. Anglická je ověřená z komunitních nástrojů, ostatní jsou odhad
- * a je potřeba je potvrdit na skutečném exportu (viz docs/STATUS.md).
+ * Lokalizované předpony titulku v JSON exportu. Anglická je z komunitních nástrojů; česká
+ * „Zhlédli jste video“ je z HTML exportu (JSON v češtině jsme zatím neviděli); ostatní jsou odhad.
  */
-const TITLE_PREFIXES = [/^Watched\s+/, /^Zhlédnuto:?\s+/, /^Shlédnuto:?\s+/, /^Pozrel(?:i|a)?:?\s+/, /^Angesehen:?\s+/];
+const TITLE_PREFIXES = [/^Watched\s+/, /^Zhlédli jste video\s+/, /^Zhlédnuto:?\s+/, /^Shlédnuto:?\s+/, /^Pozrel(?:i|a)?:?\s+/, /^Angesehen:?\s+/];
 
 type Json = Record<string, unknown>;
 
@@ -78,14 +79,17 @@ function isAd(item: Json): boolean {
   return Array.isArray(details) && details.some((d) => isObject(d) && /ads/i.test(String(d['name'] ?? '')));
 }
 
-/** Přečte text souboru; HTML export odmítne se srozumitelnou radou. */
+/** Přečte text souboru: JSON i výchozí HTML export. */
 export function parseTakeoutText(content: string): TakeoutParseResult {
-  const trimmed = content.replace(/^﻿/, '').trimStart();
+  const trimmed = content.replace(/^\uFEFF/, '').trimStart();
   if (trimmed.startsWith('<')) {
-    throw new TakeoutFormatError(
-      'HTML_NOT_SUPPORTED',
-      'Soubor je HTML export. V Google Takeout u YouTube otevři „Několik formátů“, u historie zvol JSON a export stáhni znovu.',
-    );
+    if (!isTakeoutHtml(trimmed)) {
+      throw new TakeoutFormatError(
+        'NOT_A_HISTORY',
+        'HTML soubor nevypadá jako historie z Google Takeout. Nahraj soubor s historií sledování (historie-sledování.html nebo .json).',
+      );
+    }
+    return parseTakeoutWatchHistory(parseTakeoutHtmlItems(trimmed));
   }
   let json: unknown;
   try {

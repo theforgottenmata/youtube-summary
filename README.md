@@ -38,12 +38,12 @@ Vývoj klienta s hot reloadem: nech běžet server a v `web/` spusť `npm start`
 
 ## Import historie sledování
 
-V aplikaci: Knihovna → „Import historie z Google Takeout“ → vyber soubor. Postup, jak export získat, je přímo v aplikaci. Export musí být ve formátu **JSON**, ne HTML.
+V aplikaci: Knihovna → „Import historie z Google Takeout“ → vyber soubor. Postup, jak export získat, je přímo v aplikaci. Aplikace přečte výchozí HTML export (`historie-sledování.html`) i JSON.
 
 Z příkazové řádky (server přitom nesmí běžet, PGlite pracuje s daty jen v jednom procesu):
 
 ```bash
-cd server && npm run import-history -- "/cesta/historie sledování.json"
+cd server && npm run import-history -- "/cesta/historie-sledování.html"
 ```
 
 Opakovaný import stejného souboru nic nezdvojí.

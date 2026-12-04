@@ -1,7 +1,7 @@
 /**
- * Import historie sledování z Google Takeout (JSON) do lokální databáze. Model se nevolá.
+ * Import historie sledování z Google Takeout (HTML nebo JSON) do lokální databáze. Model se nevolá.
  *
- *   npm run import-history -- "/cesta/Takeout/YouTube a YouTube Music/historie/historie sledování.json"
+ *   npm run import-history -- "/cesta/Takeout/YouTube a YouTube Music/historie/historie-sledování.html"
  *
  * Opakovaný import stejného souboru nic nezdvojí. Server při importu nesmí běžet
  * (PGlite pracuje s daty jen v jednom procesu).
@@ -15,7 +15,7 @@ import { parseTakeoutText, TakeoutFormatError } from '../history/takeout.ts';
 
 const file = process.argv[2];
 if (!file) {
-  console.error('Použití: npm run import-history -- <historie sledování.json>');
+  console.error('Použití: npm run import-history -- <historie-sledování.html | .json>');
   process.exit(2);
 }
 

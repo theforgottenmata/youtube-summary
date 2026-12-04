@@ -91,10 +91,10 @@ test('nahrání historie z Takeout a analýza videa z knihovny', async () => {
   const html = await api('/api/history-imports', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: '<html></html>',
+    body: '<html><body>Jiná stránka</body></html>',
   });
   assert.equal(html.status, 422);
-  assert.equal(html.body.error.code, 'HTML_NOT_SUPPORTED');
+  assert.equal(html.body.error.code, 'NOT_A_HISTORY');
 
   const notAnalyzed = await api('/api/library?filter=not_analyzed');
   const music = notAnalyzed.body.items.find((i: any) => i.youtubeId === 'TESTMUSIC01');
