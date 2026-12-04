@@ -36,7 +36,7 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
    cd server && npm run validate-result -- gemini-api-vysledek.json gemini-batch-vysledek.json
    ```
    Očekávání: první `VALIDNÍ: 8 segmentů`, druhý `SEGMENTS_EMPTY`, exit code 1. Pokud vyjde `UNKNOWN_SHAPE`, je potřeba doplnit tvar do `server/src/gemini/response.ts`.
-2. **Import skutečného exportu z Takeout.** Formát je převzatý z komunitních popisů, ne z oficiální specifikace. Ověřit: název souboru a složek v české lokalizaci, předponu titulku v češtině (odhadem „Zhlédnuto“), jak vypadají reklamy, Shorts a YouTube Music, a popis kroků v Takeout (popisky tlačítek jsou odhad). Fixture `takeout-watch-history.synthetic.json` je syntetická.
+2. **Import skutečného exportu z Takeout.** Formát je převzatý z komunitních popisů, ne z oficiální specifikace. Ověřit: název souboru a složek v české lokalizaci, předponu titulku v češtině (odhadem „Zhlédnuto“), jak vypadají reklamy, Shorts a YouTube Music. Popisky kroků v Takeout jsou ověřené ze screenshotu (4. 12. 2026). Fixture `takeout-watch-history.synthetic.json` je syntetická.
 3. **Zadání (prompt) vs. ověřený `work/gemini-request.json`.** Soubor nebyl k dispozici, prompt a schéma jsou napsané znovu podle popisu. Porovnej je a při změně zvyš `PROMPT_VERSION`.
 4. **oEmbed** (název, autor): youtube.com byl z prostředí nedostupný. Selhání import nezastaví.
 5. **Konce segmentů a věrnost popisů obrazu** jsme nezávisle neověřili přehráním. UI to uvádí pod segmenty.

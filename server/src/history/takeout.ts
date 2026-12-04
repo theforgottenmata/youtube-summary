@@ -84,7 +84,7 @@ export function parseTakeoutText(content: string): TakeoutParseResult {
   if (trimmed.startsWith('<')) {
     throw new TakeoutFormatError(
       'HTML_NOT_SUPPORTED',
-      'Soubor je HTML export. V Google Takeout u YouTube zvol v „Formátech“ pro historii JSON a export stáhni znovu.',
+      'Soubor je HTML export. V Google Takeout u YouTube otevři „Několik formátů“, u historie zvol JSON a export stáhni znovu.',
     );
   }
   let json: unknown;

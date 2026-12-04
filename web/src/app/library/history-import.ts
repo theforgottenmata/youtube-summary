@@ -28,8 +28,9 @@ import type { HistoryImport } from '../core/api.types';
         <ol class="small steps">
           <li>Otevři <a href="https://takeout.google.com/" target="_blank" rel="noopener noreferrer">takeout.google.com</a> a klikni na „Zrušit výběr“.</li>
           <li>Zaškrtni jen <strong>YouTube a YouTube Music</strong>.</li>
-          <li>V „Všechny údaje YouTube jsou zahrnuty“ nech jen <strong>historie</strong>.</li>
-          <li>V „Více formátů“ přepni historii z HTML na <strong>JSON</strong>.</li>
+          <li>V „Jsou zahrnuta všechna data z YouTube“ zruš výběr a nech jen <strong>historie</strong>.</li>
+          <li>V „Několik formátů“ přepni historii z HTML na <strong>JSON</strong>.</li>
+          <li>Další krok: odkaz e-mailem, exportovat jednou, typ <span class="mono">.zip</span> → „Vytvořit export“.</li>
           <li>Export stáhni, rozbal a nahraj soubor s historií sledování (obvykle <span class="mono">historie sledování.json</span> nebo <span class="mono">watch-history.json</span>).</li>
         </ol>
         <p class="muted small">Soubor zůstává na tvém serveru. Opakovaný import stejného exportu nic nezdvojí.</p>
