@@ -3,7 +3,15 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 import { thumbnailUrl, timestampUrl } from '../domain/youtube.ts';
 import { videoTokenCount } from '../gemini/response.ts';
-import type { EffectiveSegmentRow, Repository, RunRow, VideoRow } from '../db/repository.ts';
+import type {
+  EffectiveSegmentRow,
+  HistoryImportRow,
+  LibraryFilter,
+  Repository,
+  RunRow,
+  VideoRow,
+} from '../db/repository.ts';
+import { parseTakeoutText, TakeoutFormatError } from '../history/takeout.ts';
 import { ImportError, type ImportService } from '../import/import-service.ts';
 
 export interface AppOptions {
@@ -17,6 +25,8 @@ export interface AppOptions {
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** Export historie za roky sledování může mít desítky MB. */
+const MAX_HISTORY_BYTES = 200 * 1024 * 1024;
 const UUID = '[0-9a-f-]{36}';
 
 class HttpError extends Error {
@@ -39,7 +49,7 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload);
 }
 
-async function readJson(req: IncomingMessage): Promise<unknown> {
+async function readText(req: IncomingMessage, maxBytes: number): Promise<string> {
   const type = req.headers['content-type'] ?? '';
   if (!type.startsWith('application/json')) {
     throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Očekáván JSON.');
@@ -48,11 +58,16 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'BODY_TOO_LARGE', 'Tělo požadavku je příliš velké.');
+    if (size > maxBytes) throw new HttpError(413, 'BODY_TOO_LARGE', 'Tělo požadavku je příliš velké.');
     chunks.push(chunk as Buffer);
   }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const text = await readText(req, MAX_BODY_BYTES);
   try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return JSON.parse(text);
   } catch {
     throw new HttpError(400, 'INVALID_JSON', 'Tělo požadavku není platný JSON.');
   }
@@ -95,6 +110,7 @@ function videoDto(video: VideoRow) {
     url: video.source_url,
     title: video.title,
     channelName: video.channel_name,
+    channelUrl: video.channel_url,
     thumbnailUrl: video.thumbnail_url ?? thumbnailUrl(video.youtube_id),
     currentAnalysisRunId: video.current_analysis_run_id,
     createdAt: video.created_at,
@@ -123,6 +139,30 @@ function segmentDto(youtubeId: string, s: EffectiveSegmentRow) {
         }
       : null,
   };
+}
+
+function historyImportDto(row: HistoryImportRow) {
+  return {
+    id: row.id,
+    fileName: row.file_name,
+    entriesTotal: row.entries_total,
+    eventsCreated: row.events_created,
+    eventsDuplicate: row.events_duplicate,
+    videosNew: row.videos_new,
+    skippedRemoved: row.skipped_removed,
+    skippedAds: row.skipped_ads,
+    skippedInvalid: row.skipped_invalid,
+    firstWatchedAt: row.first_watched_at,
+    lastWatchedAt: row.last_watched_at,
+    createdAt: row.created_at,
+  };
+}
+
+const LIBRARY_FILTERS = new Set<LibraryFilter>(['all', 'analyzed', 'not_analyzed', 'failed', 'in_progress']);
+
+function intParam(value: string | null, fallback: number, min: number, max: number): number {
+  const n = value === null ? NaN : Number.parseInt(value, 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
 /** Slova dotazu: jen písmena a číslice, max. 8 slov. Nic dalšího nejde do tsquery. */
@@ -201,16 +241,65 @@ export function createApp(options: AppOptions): Server {
     }
 
     if (method === 'GET' && path === '/api/library') {
-      const rows = await repository.listLibrary(userId);
+      const filterParam = url.searchParams.get('filter') ?? 'all';
+      const filter = LIBRARY_FILTERS.has(filterParam as LibraryFilter) ? (filterParam as LibraryFilter) : 'all';
+      const limit = intParam(url.searchParams.get('limit'), 50, 1, 200);
+      const offset = intParam(url.searchParams.get('offset'), 0, 0, 1_000_000);
+      const q = (url.searchParams.get('q') ?? '').slice(0, 200);
+      const [{ rows, total }, summary] = await Promise.all([
+        repository.listLibrary(userId, { filter, q, limit, offset }),
+        repository.librarySummary(userId),
+      ]);
       return send(res, 200, {
+        filter,
+        q,
+        limit,
+        offset,
+        total,
+        summary: {
+          videos: summary.videos,
+          analyzed: summary.analyzed,
+          watchEvents: summary.watch_events,
+          firstWatchedAt: summary.first_watched_at,
+          lastWatchedAt: summary.last_watched_at,
+        },
         items: rows.map((row) => ({
           ...videoDto(row),
           addedAt: row.added_at,
           status: row.latest_status,
           errorCode: row.latest_error_code,
           segmentCount: row.segment_count,
+          watchCount: row.watch_count,
+          lastWatchedAt: row.last_watched_at,
         })),
       });
+    }
+
+    if (method === 'POST' && path === '/api/history-imports') {
+      const text = await readText(req, MAX_HISTORY_BYTES);
+      const rawName = req.headers['x-file-name'];
+      let fileName: string | null = null;
+      if (typeof rawName === 'string' && rawName) {
+        try {
+          fileName = decodeURIComponent(rawName).slice(0, 255);
+        } catch {
+          fileName = null;
+        }
+      }
+      let parsed;
+      try {
+        parsed = parseTakeoutText(text);
+      } catch (error) {
+        if (error instanceof TakeoutFormatError) throw new HttpError(422, error.code, error.message);
+        throw error;
+      }
+      const result = await repository.importWatchHistory(userId, fileName, parsed);
+      return send(res, 201, { import: historyImportDto(result) });
+    }
+
+    if (method === 'GET' && path === '/api/history-imports') {
+      const rows = await repository.listHistoryImports(userId, 20);
+      return send(res, 200, { items: rows.map(historyImportDto) });
     }
 
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})$`)))) {
@@ -219,11 +308,12 @@ export function createApp(options: AppOptions): Server {
         video: videoDto(detail.video),
         runs: detail.runs.map(runDto),
         segments: detail.segments.map((s) => segmentDto(detail.video.youtube_id, s)),
+        watches: detail.watches.map((w) => ({ watchedAt: w.watched_at, product: w.product })),
       });
     }
 
-    if (method === 'POST' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/retry$`)))) {
-      const result = await service.retry(userId, match[1]!);
+    if (method === 'POST' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/analyze$`)))) {
+      const result = await service.analyze(userId, match[1]!);
       return send(res, result.outcome === 'started' ? 202 : 200, {
         outcome: result.outcome,
         video: videoDto(result.video),

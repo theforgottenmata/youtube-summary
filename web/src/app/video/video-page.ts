@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
-import { formatDuration, formatNumber, formatTime } from '../core/format';
+import { formatDuration, formatNumber, formatTime, hideImage } from '../core/format';
 import type { Segment, SegmentCorrection, VideoDetail } from '../core/api.types';
 
 const POLL_MS = 2000;
@@ -31,12 +31,16 @@ interface Draft {
     @if (detail(); as d) {
       <header class="head">
         @if (d.video.thumbnailUrl) {
-          <img class="thumb" [src]="d.video.thumbnailUrl" alt="" />
+          <img class="thumb" [src]="d.video.thumbnailUrl" alt="" (error)="hideImage($event)" />
         }
         <div>
           <h1>{{ d.video.title ?? d.video.youtubeId }}</h1>
           <p class="muted small">
-            {{ d.video.channelName ?? 'Neznámý autor' }} ·
+            @if (d.video.channelUrl) {
+              <a class="channel" [href]="d.video.channelUrl" target="_blank" rel="noopener noreferrer">{{ d.video.channelName ?? 'Kanál' }}</a>
+            } @else {
+              {{ d.video.channelName ?? 'Neznámý autor' }}
+            } ·
             <a [href]="d.video.url" target="_blank" rel="noopener noreferrer">Otevřít na YouTube</a>
           </p>
         </div>
@@ -47,7 +51,7 @@ interface Draft {
           <div class="run-head">
             <app-status-badge [status]="run.status" />
             @if (run.status === 'failed') {
-              <button class="btn" type="button" (click)="retry()" [disabled]="busy()">Zkusit znovu</button>
+              <button class="btn" type="button" (click)="analyze()" [disabled]="busy()">Zkusit znovu</button>
             }
           </div>
           <dl>
@@ -73,6 +77,16 @@ interface Draft {
           @if (run.status === 'queued' || run.status === 'running') {
             <p class="muted small">Analýza běží. Stránka se sama obnoví.</p>
           }
+        </section>
+      } @else {
+        <section class="run pending" aria-label="Analýza">
+          <div>
+            <p><strong>Video zatím není analyzované.</strong></p>
+            <p class="muted small">Analýza pošle video modelu a rozdělí ho na segmenty s časem. U desetiminutového videa to trvá zhruba půl minuty a stojí řádově desítky tisíc tokenů.</p>
+          </div>
+          <button class="btn btn-primary" type="button" (click)="analyze()" [disabled]="busy()">
+            {{ busy() ? 'Spouštím…' : 'Analyzovat' }}
+          </button>
         </section>
       }
 
@@ -124,6 +138,17 @@ interface Draft {
         <p class="muted small disclaimer">Segmenty vytvořil model z videa. Časy a popisy obrazu nejsou ověřené přehráním; před citací si pasáž pusť.</p>
       }
 
+      @if (d.watches.length > 0) {
+        <details class="history">
+          <summary class="small">Zhlédnuto {{ d.watches.length }}× · naposledy {{ d.watches[0]!.watchedAt | date: 'd. M. y H:mm' }}</summary>
+          <ul class="small muted">
+            @for (w of d.watches; track w.watchedAt) {
+              <li>{{ w.watchedAt | date: 'd. M. y H:mm' }}@if (w.product && w.product !== 'YouTube') { · {{ w.product }} }</li>
+            }
+          </ul>
+        </details>
+      }
+
       @if (d.runs.length > 1) {
         <details class="history">
           <summary class="small">Historie analýz ({{ d.runs.length }})</summary>
@@ -148,7 +173,10 @@ interface Draft {
     .head { display: flex; gap: 1rem; align-items: flex-start; margin-bottom: 1.25rem; }
     .head .thumb { width: 160px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; flex: none; }
     .head p { margin: 0; }
+    .channel { color: inherit; }
     .run { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; }
+    .run.pending { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
+    .run.pending p { margin: 0 0 0.25rem; }
     .run-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
     dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.75rem 1rem; margin: 0; }
     dt { font-size: 0.75rem; color: var(--muted); }
@@ -174,9 +202,10 @@ interface Draft {
     .times { display: grid; grid-template-columns: 1fr 1fr; gap: 0.625rem; }
     .actions { display: flex; gap: 0.5rem; }
     .disclaimer { margin-top: 1rem; }
-    .history { margin-top: 2rem; }
+    .history { margin-top: 1.5rem; }
     .history ul { list-style: none; padding: 0; display: grid; gap: 0.375rem; }
     @media (max-width: 520px) {
+      .run.pending { flex-direction: column; align-items: stretch; }
       .head { flex-direction: column; }
       .head .thumb { width: 100%; }
     }
@@ -200,6 +229,7 @@ export class VideoPage {
   protected readonly time = formatTime;
   protected readonly duration = formatDuration;
   protected readonly num = formatNumber;
+  protected readonly hideImage = hideImage;
 
   #timer: ReturnType<typeof setTimeout> | null = null;
   #destroyed = false;
@@ -231,10 +261,10 @@ export class VideoPage {
     }
   }
 
-  protected async retry(): Promise<void> {
+  protected async analyze(): Promise<void> {
     this.busy.set(true);
     try {
-      await this.#api.retry(this.id());
+      await this.#api.analyze(this.id());
       await this.load();
     } catch (error) {
       this.error.set(errorMessage(error));

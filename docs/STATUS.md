@@ -1,10 +1,12 @@
 # Stav prototypu
 
-Stav k 3. 12. 2026.
+Stav k 4. 12. 2026.
 
 ## Funguje (ověřeno)
 
-Server: 36 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+
+**Skutečné volání Gemini z aplikace funguje** (3. 12. 2026, na Macu uživatele): video Lattice `KoTG-0_smTE` → 7 segmentů, 23 s, 94 111 tokenů, validace prošla a výsledek se uložil.
 
 | Oblast | Jak ověřeno |
 |---|---|
@@ -19,6 +21,12 @@ Server: 36 automatických testů (`npm test`) a typová kontrola (`npm run typec
 | Ruční oprava zachová původní hodnoty modelu; odkaz se odvodí z opraveného času; neplatná oprava (překryv) se odmítne | integrační + HTTP test |
 | Fulltext bez diakritiky a s prefixy, jen v knihovně daného uživatele | integrační test |
 | Klíč jen v hlavičce, ne v URL ani v chybové hlášce | unit test |
+| Import historie z Takeout: zhlédnutí s časem, název a autor z exportu, přeskočení reklam, odstraněných videí a jiných aktivit; HTML export se odmítne s radou | unit + integrační test |
+| Opakovaný import historie nic nezdvojí; nepřepíše název, který už video má; historie je osobní | integrační test |
+| 20 000 záznamů historie se uloží zhruba za 1,2 s, výpis knihovny s 5 000 videi za ~50 ms (PGlite, kontejner) | integrační test |
+| Knihovna: filtry podle stavu analýzy, hledání v názvu a autorovi bez diakritiky, stránkování, souhrn | integrační + HTTP test |
+| Analýza videa z historie tlačítkem; existující analýza se znovu použije | integrační + HTTP test |
+| UI: nahrání historie (1 208 záznamů) → souhrn → filtry → hledání → „Načíst další“ → detail se zhlédnutími → „Analyzovat“ → hotovo; opakovaný import ukáže duplicity; mobil + tmavý režim | Playwright proti napodobenině Gemini API |
 | UI: vložení odkazu → „Analyzuje se“ → „Hotovo“ → detail → oprava → hledání → odkaz `&t=Ns`; chybový běh s `SEGMENTS_EMPTY`; mobil + tmavý režim, bez chyb v konzoli | Playwright proti lokální napodobenině Gemini API |
 
 ## Zbývá ověřit
@@ -28,7 +36,7 @@ Server: 36 automatických testů (`npm test`) a typová kontrola (`npm run typec
    cd server && npm run validate-result -- gemini-api-vysledek.json gemini-batch-vysledek.json
    ```
    Očekávání: první `VALIDNÍ: 8 segmentů`, druhý `SEGMENTS_EMPTY`, exit code 1. Pokud vyjde `UNKNOWN_SHAPE`, je potřeba doplnit tvar do `server/src/gemini/response.ts`.
-2. **Skutečné volání Gemini z aplikace.** V prostředí nebyl `GEMINI_API_KEY`. Klient je ověřený jen proti napodobenině API. Zkontroluj zejména, že model `gemini-4-hydrogen` přijme `generationConfig.responseJsonSchema` ve tvaru ze `server/src/gemini/request.ts`.
+2. **Import skutečného exportu z Takeout.** Formát je převzatý z komunitních popisů, ne z oficiální specifikace. Ověřit: název souboru a složek v české lokalizaci, předponu titulku v češtině (odhadem „Zhlédnuto“), jak vypadají reklamy, Shorts a YouTube Music, a popis kroků v Takeout (popisky tlačítek jsou odhad). Fixture `takeout-watch-history.synthetic.json` je syntetická.
 3. **Zadání (prompt) vs. ověřený `work/gemini-request.json`.** Soubor nebyl k dispozici, prompt a schéma jsou napsané znovu podle popisu. Porovnej je a při změně zvyš `PROMPT_VERSION`.
 4. **oEmbed** (název, autor): youtube.com byl z prostředí nedostupný. Selhání import nezastaví.
 5. **Konce segmentů a věrnost popisů obrazu** jsme nezávisle neověřili přehráním. UI to uvádí pod segmenty.
@@ -39,7 +47,7 @@ Server: 36 automatických testů (`npm test`) a typová kontrola (`npm run typec
 
 - Přihlášení a více uživatelů. Schéma je na to připravené (`library_items.user_id`), RLS přijde se Supabase.
 - Embeddingy, sémantické a hybridní vyhledávání, grounded odpovědi (AI Memory). Teď je jen fulltext.
-- Import historie (Takeout / Data Portability API), klasifikace, adaptivní hloubka, graf, dashboard, doporučování.
+- Automatická synchronizace historie (Data Portability API), HTML formát Takeout, klasifikace, adaptivní hloubka, hromadná analýza, graf, dashboard, doporučování.
 - Přepočet tokenů na cenu. Ukládá se `usageMetadata`; ceník nemá být natvrdo v kódu.
 - Mazání videí z knihovny, export dat, retence.
 - Testy Angular komponent. UI je ověřené jen e2e skriptem mimo repozitář.

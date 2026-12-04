@@ -1,6 +1,7 @@
 import type { PGlite, Transaction } from '@electric-sql/pglite';
 import type { Segment, ValidationIssue } from '../domain/segments.ts';
 import type { UsageMetadata } from '../gemini/response.ts';
+import type { TakeoutParseResult } from '../history/takeout.ts';
 
 type Queryable = PGlite | Transaction;
 
@@ -12,6 +13,7 @@ export interface VideoRow {
   source_url: string;
   title: string | null;
   channel_name: string | null;
+  channel_url: string | null;
   thumbnail_url: string | null;
   current_analysis_run_id: string | null;
   created_at: Date;
@@ -67,6 +69,46 @@ export interface LibraryRow extends VideoRow {
   latest_status: RunStatus | null;
   latest_error_code: string | null;
   segment_count: number;
+  watch_count: number;
+  last_watched_at: Date | null;
+}
+
+export type LibraryFilter = 'all' | 'analyzed' | 'not_analyzed' | 'failed' | 'in_progress';
+
+export interface LibraryQuery {
+  filter: LibraryFilter;
+  /** Hledání v názvu, autorovi a YouTube ID (bez diakritiky). */
+  q: string;
+  limit: number;
+  offset: number;
+}
+
+export interface LibrarySummary {
+  videos: number;
+  analyzed: number;
+  watch_events: number;
+  first_watched_at: Date | null;
+  last_watched_at: Date | null;
+}
+
+export interface WatchEventRow {
+  watched_at: Date;
+  product: string | null;
+}
+
+export interface HistoryImportRow {
+  id: string;
+  file_name: string | null;
+  entries_total: number;
+  events_created: number;
+  events_duplicate: number;
+  videos_new: number;
+  skipped_removed: number;
+  skipped_ads: number;
+  skipped_invalid: number;
+  first_watched_at: Date | null;
+  last_watched_at: Date | null;
+  created_at: Date;
 }
 
 export interface SearchRow {
@@ -164,20 +206,149 @@ export class Repository {
     return rows.length > 0;
   }
 
-  async listLibrary(userId: string): Promise<LibraryRow[]> {
-    const { rows } = await this.db.query<LibraryRow>(
+  async listLibrary(userId: string, query: LibraryQuery): Promise<{ rows: LibraryRow[]; total: number }> {
+    const statusCondition: Record<LibraryFilter, string> = {
+      all: 'true',
+      analyzed: 'v.current_analysis_run_id is not null',
+      not_analyzed: 'v.current_analysis_run_id is null and r.id is null',
+      failed: "v.current_analysis_run_id is null and r.status = 'failed'",
+      in_progress: "r.status in ('queued', 'running')",
+    };
+    const like = query.q.trim() ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+    const { rows } = await this.db.query<LibraryRow & { total: number }>(
       `select v.*, li.added_at,
               r.id as latest_run_id, r.status as latest_status, r.error_code as latest_error_code,
-              (select count(*)::int from segments s where s.analysis_run_id = v.current_analysis_run_id) as segment_count
+              (select count(*)::int from segments s where s.analysis_run_id = v.current_analysis_run_id) as segment_count,
+              coalesce(w.watch_count, 0) as watch_count, w.last_watched_at,
+              count(*) over ()::int as total
          from library_items li
          join videos v on v.id = li.video_id
          left join lateral (
            select id, status, error_code from analysis_runs
             where video_id = v.id order by created_at desc limit 1
          ) r on true
+         left join lateral (
+           select count(*)::int as watch_count, max(watched_at) as last_watched_at
+             from watch_events we where we.user_id = li.user_id and we.video_id = v.id
+         ) w on true
         where li.user_id = $1
-        order by li.added_at desc`,
+          and ${statusCondition[query.filter]}
+          and ($2::text is null or pke_unaccent(concat_ws(' ', v.title, v.channel_name, v.youtube_id)) ilike pke_unaccent($2::text))
+        order by coalesce(w.last_watched_at, li.added_at) desc, v.id
+        limit $3 offset $4`,
+      [userId, like, query.limit, query.offset],
+    );
+    return { rows, total: rows[0]?.total ?? 0 };
+  }
+
+  async librarySummary(userId: string): Promise<LibrarySummary> {
+    const { rows } = await this.db.query<LibrarySummary>(
+      `select
+         (select count(*)::int from library_items where user_id = $1) as videos,
+         (select count(*)::int from library_items li join videos v on v.id = li.video_id
+            where li.user_id = $1 and v.current_analysis_run_id is not null) as analyzed,
+         (select count(*)::int from watch_events where user_id = $1) as watch_events,
+         (select min(watched_at) from watch_events where user_id = $1) as first_watched_at,
+         (select max(watched_at) from watch_events where user_id = $1) as last_watched_at`,
       [userId],
+    );
+    return rows[0]!;
+  }
+
+  async listWatchEvents(userId: string, videoId: string, limit: number): Promise<WatchEventRow[]> {
+    const { rows } = await this.db.query<WatchEventRow>(
+      `select watched_at, product from watch_events
+        where user_id = $1 and video_id = $2 order by watched_at desc limit $3`,
+      [userId, videoId, limit],
+    );
+    return rows;
+  }
+
+  // --- historie sledování -------------------------------------------------------
+
+  /**
+   * Uloží historii v jedné transakci: videa (globálně, bez analýzy), knihovnu a zhlédnutí.
+   * Opakovaný import stejného exportu nic nezdvojí (unikátní uživatel + video + čas).
+   */
+  async importWatchHistory(userId: string, fileName: string | null, parsed: TakeoutParseResult): Promise<HistoryImportRow> {
+    const input = JSON.stringify(
+      parsed.entries.map((e) => ({
+        youtube_id: e.youtubeId,
+        title: e.title,
+        channel_name: e.channelName,
+        channel_url: e.channelUrl,
+        watched_at: e.watchedAt,
+        product: e.product,
+      })),
+    );
+    const recordset = `jsonb_to_recordset($1::jsonb) as x(
+      youtube_id text, title text, channel_name text, channel_url text, watched_at timestamptz, product text)`;
+
+    return this.db.transaction(async (tx) => {
+      const { rows: created } = await tx.query<{ id: string }>(
+        `insert into history_imports (user_id, source, file_name, entries_total, events_created, events_duplicate,
+           videos_new, skipped_removed, skipped_ads, skipped_invalid, first_watched_at, last_watched_at)
+         values ($1, 'takeout', $2, $3, 0, 0, 0, $4, $5, $6, $7, $8) returning id`,
+        [
+          userId,
+          fileName,
+          parsed.stats.total,
+          parsed.stats.removed,
+          parsed.stats.ads,
+          parsed.stats.invalid,
+          parsed.firstWatchedAt,
+          parsed.lastWatchedAt,
+        ],
+      );
+      const importId = created[0]!.id;
+
+      // Nejnovější titulek a autor pro každé video; existující údaje se nepřepisují.
+      await tx.query(
+        `insert into videos (youtube_id, source_url, title, channel_name, channel_url)
+         select distinct on (youtube_id) youtube_id, 'https://www.youtube.com/watch?v=' || youtube_id,
+                title, channel_name, channel_url
+           from ${recordset}
+          order by youtube_id, watched_at desc
+         on conflict (youtube_id) do update set
+           title = coalesce(videos.title, excluded.title),
+           channel_name = coalesce(videos.channel_name, excluded.channel_name),
+           channel_url = coalesce(videos.channel_url, excluded.channel_url)`,
+        [input],
+      );
+
+      const library = await tx.query(
+        `insert into library_items (user_id, video_id, added_at)
+         select $2, v.id, min(x.watched_at)
+           from ${recordset}
+           join videos v on v.youtube_id = x.youtube_id
+          group by v.id
+         on conflict (user_id, video_id) do nothing`,
+        [input, userId],
+      );
+
+      const events = await tx.query(
+        `insert into watch_events (user_id, video_id, watched_at, product, history_import_id)
+         select $2, v.id, x.watched_at, x.product, $3
+           from ${recordset}
+           join videos v on v.youtube_id = x.youtube_id
+         on conflict (user_id, video_id, watched_at) do nothing`,
+        [input, userId, importId],
+      );
+
+      const eventsCreated = events.affectedRows ?? 0;
+      const { rows } = await tx.query<HistoryImportRow>(
+        `update history_imports set events_created = $2, events_duplicate = $3, videos_new = $4
+          where id = $1 returning *`,
+        [importId, eventsCreated, parsed.entries.length - eventsCreated, library.affectedRows ?? 0],
+      );
+      return rows[0]!;
+    });
+  }
+
+  async listHistoryImports(userId: string, limit: number): Promise<HistoryImportRow[]> {
+    const { rows } = await this.db.query<HistoryImportRow>(
+      'select * from history_imports where user_id = $1 order by created_at desc limit $2',
+      [userId, limit],
     );
     return rows;
   }

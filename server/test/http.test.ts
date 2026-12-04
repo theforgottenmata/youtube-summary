@@ -76,3 +76,39 @@ test('chybové odpovědi', async () => {
   assert.equal((await api('/api/videos/00000000-0000-0000-0000-000000000000')).status, 404);
   assert.equal((await api('/api/nope')).status, 404);
 });
+
+test('nahrání historie z Takeout a analýza videa z knihovny', async () => {
+  const body = JSON.stringify(fixture('takeout-watch-history.synthetic.json'));
+  const uploaded = await api('/api/history-imports', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-file-name': encodeURIComponent('historie sledování.json') },
+    body,
+  });
+  assert.equal(uploaded.status, 201);
+  assert.equal(uploaded.body.import.fileName, 'historie sledování.json');
+  assert.equal(uploaded.body.import.eventsCreated, 4);
+
+  const html = await api('/api/history-imports', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '<html></html>',
+  });
+  assert.equal(html.status, 422);
+  assert.equal(html.body.error.code, 'HTML_NOT_SUPPORTED');
+
+  const notAnalyzed = await api('/api/library?filter=not_analyzed');
+  const music = notAnalyzed.body.items.find((i: any) => i.youtubeId === 'TESTMUSIC01');
+  assert.equal(music.status, null);
+  assert.equal(music.watchCount, 1);
+  assert.ok(notAnalyzed.body.summary.watchEvents >= 4);
+
+  const analyzed = await post(`/api/videos/${music.id}/analyze`, {});
+  assert.equal(analyzed.status, 202);
+  await service.whenIdle();
+  const detail = await api(`/api/videos/${music.id}`);
+  assert.equal(detail.body.runs[0].status, 'succeeded');
+  assert.equal(detail.body.watches.length, 1);
+
+  const imports = await api('/api/history-imports');
+  assert.equal(imports.body.items.length, 1);
+});

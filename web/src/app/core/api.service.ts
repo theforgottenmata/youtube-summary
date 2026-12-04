@@ -4,7 +4,9 @@ import { firstValueFrom } from 'rxjs';
 import type {
   ApiConfig,
   ImportResponse,
-  LibraryItem,
+  HistoryImport,
+  LibraryFilter,
+  LibraryPage,
   SearchResponse,
   Segment,
   SegmentCorrection,
@@ -19,8 +21,22 @@ export class ApiService {
     return firstValueFrom(this.#http.get<ApiConfig>('/api/config'));
   }
 
-  library(): Promise<LibraryItem[]> {
-    return firstValueFrom(this.#http.get<{ items: LibraryItem[] }>('/api/library')).then((r) => r.items);
+  library(query: { filter: LibraryFilter; q: string; limit: number; offset: number }): Promise<LibraryPage> {
+    const params = new HttpParams()
+      .set('filter', query.filter)
+      .set('q', query.q)
+      .set('limit', query.limit)
+      .set('offset', query.offset);
+    return firstValueFrom(this.#http.get<LibraryPage>('/api/library', { params }));
+  }
+
+  /** Soubor se posílá tak, jak je (JSON z Takeout), bez načítání do paměti prohlížeče. */
+  importHistory(file: File): Promise<HistoryImport> {
+    return firstValueFrom(
+      this.#http.post<{ import: HistoryImport }>('/api/history-imports', file, {
+        headers: { 'content-type': 'application/json', 'x-file-name': encodeURIComponent(file.name) },
+      }),
+    ).then((r) => r.import);
   }
 
   importVideo(url: string): Promise<ImportResponse> {
@@ -31,8 +47,8 @@ export class ApiService {
     return firstValueFrom(this.#http.get<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`));
   }
 
-  retry(id: string): Promise<ImportResponse> {
-    return firstValueFrom(this.#http.post<ImportResponse>(`/api/videos/${encodeURIComponent(id)}/retry`, {}));
+  analyze(id: string): Promise<ImportResponse> {
+    return firstValueFrom(this.#http.post<ImportResponse>(`/api/videos/${encodeURIComponent(id)}/analyze`, {}));
   }
 
   correctSegment(id: string, correction: SegmentCorrection): Promise<Segment> {

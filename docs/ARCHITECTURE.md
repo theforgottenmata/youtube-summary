@@ -22,6 +22,21 @@ POST /api/imports {url}
 
 UI se každé 2 s ptá na stav, dokud běh nedoběhne.
 
+## Tok importu historie
+
+```
+Takeout JSON (POST /api/history-imports nebo CLI import-history)
+  → parseTakeoutText: pole záznamů; přeskočí reklamy (details „…Ads“), odstraněná videa (bez titleUrl)
+    a aktivity, které nejsou video; odstraní předponu „Watched “ z titulku
+  → jedna transakce:
+     videos          upsert podle youtube_id, název/autor jen tam, kde zatím chybí
+     library_items   video do knihovny (added_at = první zhlédnutí)
+     watch_events    jedno zhlédnutí = (uživatel, video, čas); stejný čas = duplicita
+     history_imports souhrn importu (počty nových, duplicitních a přeskočených)
+```
+
+Z historie se nic neanalyzuje automaticky. Analýzu spouští uživatel u konkrétního videa (`POST /api/videos/:id/analyze`). Důvod jsou náklady (viz níže): u stovek videí měsíčně by automatická video analýza stála desítky USD.
+
 ## Rozhodnutí
 
 ### 1. Výchozí cesta je přímé `generateContent`, ne Batch API
@@ -43,12 +58,12 @@ Kontroluje se počet segmentů 5–8, povinná pole, celočíselné nezáporné 
 ### 5. PGlite teď, Supabase později
 **[fakt]** PGlite je skutečný PostgreSQL ve WASM s daty v lokální složce. Funguje s `unaccent` a fulltextem. Schéma v `server/src/db/migrations/` je čisté SQL pro PostgreSQL.
 **[doporučení]** Při přechodu na Supabase se migrace přenesou téměř beze změny. Je potřeba:
-- `library_items.user_id` → `uuid references auth.users`, přidat RLS politiku `user_id = auth.uid()`,
+- `user_id` v `library_items`, `watch_events` a `history_imports` → `uuid references auth.users`, přidat RLS politiku `user_id = auth.uid()`,
 - tabulky s globálními daty (`videos`, `analysis_runs`, `segments`) zpřístupnit klientovi jen přes server nebo přes RLS `exists (select 1 from library_items …)`,
 - `segment_corrections` později rozdělit na osobní a globální opravy. Teď jsou globální, což v režimu jednoho uživatele nevadí, ale ve více uživatelích by jeden přepsal data druhému.
 
 ### 6. Oddělení sdílených a osobních dat už v prototypu
-Globální jsou `videos`, `analysis_runs`, `segments` a `segment_corrections`. Osobní je `library_items` a vyhledávání se filtruje přes něj. Cizí uživatel video nevidí a nenajde **[fakt: test]**.
+Globální jsou `videos`, `analysis_runs`, `segments` a `segment_corrections`. Osobní jsou `library_items`, `watch_events` a `history_imports`; knihovna i vyhledávání se filtrují přes uživatele. Cizí uživatel video nevidí a nenajde **[fakt: test]**.
 
 ### 7. Vyhledávání: fulltext teď, hybrid později
 Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá jako prefix a váhy jsou topic > insight > obraz a název. Vstup se před sestavením `tsquery` zredukuje na písmena a číslice.

@@ -24,3 +24,8 @@ export const STATUS_LABEL: Record<string, string> = {
   succeeded: 'Hotovo',
   failed: 'Chyba',
 };
+
+/** Náhled, který se nenačte (odstraněné video, blokovaná síť), se skryje místo ikony rozbitého obrázku. */
+export function hideImage(event: Event): void {
+  (event.target as HTMLImageElement).hidden = true;
+}

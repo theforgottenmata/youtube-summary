@@ -1,6 +1,9 @@
 # Personal Knowledge Engine – prototyp
 
-První spustitelný průchod: **vložíš odkaz na YouTube video → model ho rozdělí na segmenty s časem → výsledek se ověří a uloží → později ho najdeš hledáním a otevřeš video přesně v daném místě.**
+Co prototyp umí:
+- **Import historie z Google Takeout:** nahraješ export a v knihovně máš zhlédnutá videa s datem, zatím bez AI analýzy.
+- **Analýza videa:** u vybraného videa (nebo vloženého odkazu) model vrátí segmenty s časem; výsledek se ověří a uloží.
+- **Hledání:** poznatek najdeš i později a otevřeš video přesně v daném místě.
 
 Prototyp běží lokálně pro jednoho uživatele, bez přihlášení. Proto server ve výchozím stavu naslouchá jen na `127.0.0.1`.
 
@@ -32,6 +35,18 @@ cd server && npm start
 Aplikace pak běží na http://127.0.0.1:3000. Data jsou v `server/data/pglite` a přežijí restart.
 
 Vývoj klienta s hot reloadem: nech běžet server a v `web/` spusť `npm start` (http://localhost:4200, `/api` se přesměruje na port 3000).
+
+## Import historie sledování
+
+V aplikaci: Knihovna → „Import historie z Google Takeout“ → vyber soubor. Postup, jak export získat, je přímo v aplikaci. Export musí být ve formátu **JSON**, ne HTML.
+
+Z příkazové řádky (server přitom nesmí běžet, PGlite pracuje s daty jen v jednom procesu):
+
+```bash
+cd server && npm run import-history -- "/cesta/historie sledování.json"
+```
+
+Opakovaný import stejného souboru nic nezdvojí.
 
 ## Ověření uložených výsledků Gemini
 

@@ -91,12 +91,18 @@ export class ImportService {
     return this.#startRun(video, analyzer);
   }
 
-  /** Nový pokus pro video, které už je v knihovně (např. po chybě). */
-  async retry(userId: string, videoId: string): Promise<ImportRequestResult> {
+  /**
+   * Analýza videa, které už je v knihovně (z historie nebo po chybě). Existující úspěšnou
+   * analýzu se stejným modelem a zadáním znovu použije.
+   */
+  async analyze(userId: string, videoId: string): Promise<ImportRequestResult> {
     const video = await this.#requireVideoInLibrary(userId, videoId);
     const active = await this.#repo.findActiveRun(video.id);
     if (active) return { video, run: active, outcome: 'in_progress' };
-    return this.#startRun(video, this.#requireAnalyzer());
+    const analyzer = this.#requireAnalyzer();
+    const reusable = await this.#repo.findReusableRun(video.id, analyzer.model, analyzer.promptVersion);
+    if (reusable) return { video, run: reusable, outcome: 'reused' };
+    return this.#startRun(video, analyzer);
   }
 
   async getVideoDetail(userId: string, videoId: string) {
@@ -105,7 +111,8 @@ export class ImportService {
     const segments = video.current_analysis_run_id
       ? await this.#repo.listEffectiveSegments(video.current_analysis_run_id)
       : [];
-    return { video, runs, segments };
+    const watches = await this.#repo.listWatchEvents(userId, video.id, 50);
+    return { video, runs, segments, watches };
   }
 
   async correctSegment(userId: string, segmentId: string, body: unknown): Promise<EffectiveSegmentRow> {

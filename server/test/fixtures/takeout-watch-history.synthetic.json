@@ -1,0 +1,106 @@
+[
+  {
+    "header": "YouTube",
+    "title": "Watched Syntetické video o lezení",
+    "titleUrl": "https://www.youtube.com/watch?v=TESTVIDEO01",
+    "subtitles": [
+      {
+        "name": "Syntetický kanál",
+        "url": "https://www.youtube.com/channel/UCsynthetic1"
+      }
+    ],
+    "time": "2026-11-30T19:05:12.345Z",
+    "products": [
+      "YouTube"
+    ],
+    "activityControls": [
+      "YouTube watch history"
+    ]
+  },
+  {
+    "header": "YouTube",
+    "title": "Watched Syntetické video o lezení",
+    "titleUrl": "https://www.youtube.com/watch?v=TESTVIDEO01",
+    "subtitles": [
+      {
+        "name": "Syntetický kanál",
+        "url": "https://www.youtube.com/channel/UCsynthetic1"
+      }
+    ],
+    "time": "2026-11-02T08:00:00Z",
+    "products": [
+      "YouTube"
+    ]
+  },
+  {
+    "header": "YouTube Music",
+    "title": "Watched Syntetická skladba",
+    "titleUrl": "https://music.youtube.com/watch?v=TESTMUSIC01",
+    "subtitles": [
+      {
+        "name": "Syntetický interpret - Topic",
+        "url": "https://www.youtube.com/channel/UCsynthetic2"
+      }
+    ],
+    "time": "2026-11-29T21:00:00Z",
+    "products": [
+      "YouTube"
+    ]
+  },
+  {
+    "header": "YouTube",
+    "title": "Watched https://www.youtube.com/watch?v=TESTPRIV001",
+    "titleUrl": "https://www.youtube.com/watch?v=TESTPRIV001",
+    "time": "2026-11-28T10:00:00Z",
+    "products": [
+      "YouTube"
+    ]
+  },
+  {
+    "header": "YouTube",
+    "title": "Watched a video that has been removed",
+    "time": "2026-11-27T10:00:00Z",
+    "products": [
+      "YouTube"
+    ]
+  },
+  {
+    "header": "YouTube",
+    "title": "Watched Syntetická reklama",
+    "titleUrl": "https://www.youtube.com/watch?v=TESTADVERT1",
+    "subtitles": [
+      {
+        "name": "Inzerent"
+      }
+    ],
+    "time": "2026-11-26T10:00:00Z",
+    "products": [
+      "YouTube"
+    ],
+    "details": [
+      {
+        "name": "From Google Ads"
+      }
+    ]
+  },
+  {
+    "header": "YouTube",
+    "title": "Viewed Příspěvek komunity",
+    "titleUrl": "https://www.youtube.com/post/UgkxSynthetic",
+    "time": "2026-11-25T10:00:00Z",
+    "products": [
+      "YouTube"
+    ]
+  },
+  {
+    "header": "YouTube",
+    "title": "Watched Syntetický shorts",
+    "titleUrl": "https://www.youtube.com/shorts/TESTSHORT01",
+    "subtitles": [
+      {
+        "name": "Syntetický kanál"
+      }
+    ],
+    "time": "not-a-date"
+  }
+]

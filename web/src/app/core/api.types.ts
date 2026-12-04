@@ -6,6 +6,7 @@ export interface Video {
   url: string;
   title: string | null;
   channelName: string | null;
+  channelUrl: string | null;
   thumbnailUrl: string | null;
   currentAnalysisRunId: string | null;
   createdAt: string;
@@ -16,6 +17,48 @@ export interface LibraryItem extends Video {
   status: RunStatus | null;
   errorCode: string | null;
   segmentCount: number;
+  watchCount: number;
+  lastWatchedAt: string | null;
+}
+
+export type LibraryFilter = 'all' | 'analyzed' | 'not_analyzed' | 'failed' | 'in_progress';
+
+export interface LibrarySummary {
+  videos: number;
+  analyzed: number;
+  watchEvents: number;
+  firstWatchedAt: string | null;
+  lastWatchedAt: string | null;
+}
+
+export interface LibraryPage {
+  filter: LibraryFilter;
+  q: string;
+  limit: number;
+  offset: number;
+  total: number;
+  summary: LibrarySummary;
+  items: LibraryItem[];
+}
+
+export interface HistoryImport {
+  id: string;
+  fileName: string | null;
+  entriesTotal: number;
+  eventsCreated: number;
+  eventsDuplicate: number;
+  videosNew: number;
+  skippedRemoved: number;
+  skippedAds: number;
+  skippedInvalid: number;
+  firstWatchedAt: string | null;
+  lastWatchedAt: string | null;
+  createdAt: string;
+}
+
+export interface WatchEvent {
+  watchedAt: string;
+  product: string | null;
 }
 
 export interface ValidationIssue {
@@ -68,6 +111,7 @@ export interface VideoDetail {
   video: Video;
   runs: AnalysisRun[];
   segments: Segment[];
+  watches: WatchEvent[];
 }
 
 export interface ImportResponse {

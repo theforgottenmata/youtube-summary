@@ -142,7 +142,7 @@ describe('import', () => {
     const svc = service(new StubAnalyzer(async () => (++attempt === 1 ? BATCH : API)));
     const { video } = await svc.requestImport(USER, URL_A);
     await svc.whenIdle();
-    const retry = await svc.retry(USER, video.id);
+    const retry = await svc.analyze(USER, video.id);
     assert.equal(retry.outcome, 'started');
     await svc.whenIdle();
     const detail = await svc.getVideoDetail(USER, video.id);
