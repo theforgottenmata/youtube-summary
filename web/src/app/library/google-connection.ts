@@ -37,7 +37,7 @@ const REASONS: Record<string, string> = {
               <p class="small">
                 <span class="dot" aria-hidden="true"></span> Připojeno. Analyzují se videa zhlédnutá od
                 {{ s.analyzeFrom | date: 'd. M. y H:mm' }}, max. {{ s.dailyLimit }} za 24 h
-                (teď {{ s.autoRunsLast24h }}/{{ s.dailyLimit }}).
+                (teď {{ s.autoRunsLast24h }}/{{ s.dailyLimit }}, včetně živé analýzy z rozšíření).
               </p>
               <p class="muted small">
                 @if (activeJob()) {

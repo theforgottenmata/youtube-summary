@@ -1,0 +1,96 @@
+import { loadSettings } from './settings.js';
+
+const POLL_MS = 5000;
+const POLL_MAX_MS = 20 * 60_000;
+const HISTORY = 10;
+
+const BADGE = {
+  started: { text: '…', color: '#6b7280', title: 'Analyzuje se' },
+  in_progress: { text: '…', color: '#6b7280', title: 'Analyzuje se' },
+  succeeded: { text: '✓', color: '#2e9d5b', title: 'Analýza hotová' },
+  failed: { text: '!', color: '#c2410c', title: 'Analýza selhala' },
+  limit_reached: { text: 'max', color: '#a16207', title: 'Denní limit analýz je vyčerpaný' },
+  offline: { text: 'off', color: '#c2410c', title: 'Server Knowledge Engine neběží' },
+};
+
+async function setBadge(tabId, kind) {
+  const badge = BADGE[kind];
+  if (!badge || tabId === undefined) return;
+  try {
+    await chrome.action.setBadgeText({ tabId, text: badge.text });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color });
+    await chrome.action.setTitle({ tabId, title: `Knowledge Engine: ${badge.title}` });
+  } catch {
+    // Záložka mezitím zavřená.
+  }
+}
+
+/** Posledních pár nahlášených videí pro popup. */
+async function remember(entry) {
+  const { recent = [] } = await chrome.storage.local.get('recent');
+  const next = [entry, ...recent.filter((e) => e.youtubeId !== entry.youtubeId)].slice(0, HISTORY);
+  await chrome.storage.local.set({ recent: next });
+}
+
+function statusOf(run) {
+  if (!run) return null;
+  if (run.status === 'succeeded') return 'succeeded';
+  if (run.status === 'queued' || run.status === 'running') return 'in_progress';
+  return 'failed';
+}
+
+async function report(payload, tabId) {
+  const { serverUrl } = await loadSettings();
+  let body;
+  try {
+    const res = await fetch(`${serverUrl}/api/live/watch`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    body = await res.json();
+    if (!res.ok) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+  } catch (error) {
+    await setBadge(tabId, 'offline');
+    await remember({ youtubeId: payload.url.slice(-11), title: payload.title, state: 'offline', error: String(error.message ?? error), at: Date.now() });
+    return;
+  }
+
+  const entry = {
+    youtubeId: body.video.youtubeId,
+    videoId: body.video.id,
+    title: body.video.title ?? payload.title,
+    analysis: body.analysis,
+    state: statusOf(body.run) ?? body.analysis,
+    limit: `${body.autoRunsLast24h}/${body.dailyLimit}`,
+    at: Date.now(),
+  };
+  await remember(entry);
+  await setBadge(tabId, entry.state);
+  if (entry.state === 'in_progress') await poll(serverUrl, entry, tabId);
+}
+
+/** Čeká na dokončení analýzy, aby ikonka ukázala ✓ (každý fetch drží service worker naživu). */
+async function poll(serverUrl, entry, tabId) {
+  const deadline = Date.now() + POLL_MAX_MS;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    try {
+      const res = await fetch(`${serverUrl}/api/videos/${entry.videoId}`);
+      if (!res.ok) return;
+      const detail = await res.json();
+      const state = statusOf(detail.runs?.[0]);
+      if (state && state !== 'in_progress') {
+        await remember({ ...entry, state, segments: detail.segments?.length ?? 0 });
+        await setBadge(tabId, state);
+        return;
+      }
+    } catch {
+      return;
+    }
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type === 'watch' && message.payload?.url) void report(message.payload, sender.tab?.id);
+});

@@ -48,6 +48,17 @@ cd server && npm run import-history -- "/cesta/historie-sledování.html"
 
 Opakovaný import stejného souboru nic nezdvojí.
 
+## Živá analýza při sledování (rozšíření prohlížeče)
+
+Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jakmile video opravdu běží 30 s (bez reklam a pauz; u krátkých videí polovinu délky), pošle ho lokálnímu serveru a ten hned spustí analýzu. Analýza trvá desítky sekund, takže je hotová dřív, než video dokoukáš. Ikonka rozšíření ukazuje `…` (analyzuje se), `✓` (hotovo), `max` (denní limit), `off` (server neběží).
+
+Instalace (Chrome, Edge, Brave, Arc): `chrome://extensions` → zapnout **Režim pro vývojáře** → **Načíst rozbalené** → vybrat složku `extension`. Server musí běžet (`npm start`).
+
+- Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 5 za 24 h, ~0,16 USD za video). Za limitem se video jen uloží do knihovny a analyzovat ho jde tlačítkem.
+- Shorts jsou ve výchozím stavu vypnuté; práh, Shorts a adresu serveru změníš v okně rozšíření.
+- Funguje jen v prohlížeči na počítači, kde běží server. Videa z mobilu nebo TV doplní denní synchronizace účtu (níže).
+- Rozšíření posílá jen ID, název a kanál sledovaného videa, a jen na `127.0.0.1`/`localhost`.
+
 ## Připojení účtu YouTube (automatická analýza nových videí)
 
 Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie a **nově zhlédnutá videa** (od okamžiku připojení) rovnou analyzuje. Stará historie se automaticky neanalyzuje. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 5 videí za 24 h, ~0,16 USD za video; `0` automatickou analýzu vypne).

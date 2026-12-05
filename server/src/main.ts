@@ -9,6 +9,7 @@ import { GoogleOAuth } from './google/oauth.ts';
 import { PortabilityClient } from './google/portability.ts';
 import { TokenCipher } from './google/token-crypto.ts';
 import { GoogleSyncService } from './sync/google-sync.ts';
+import { LiveWatchService } from './live/live-watch.ts';
 
 const config = loadConfig();
 const db = await openDatabase(config.dataDir);
@@ -55,6 +56,7 @@ const server = createApp({
   service,
   repository,
   sync,
+  live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit }),
   userId: config.userId,
   model: analyzer?.model ?? null,
   staticDir: config.staticDir,

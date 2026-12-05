@@ -37,6 +37,22 @@ Takeout JSON (POST /api/history-imports nebo CLI import-history)
 
 Z importu Takeout se nic neanalyzuje automaticky. Analýzu spouští uživatel u konkrétního videa (`POST /api/videos/:id/analyze`). Důvod jsou náklady (viz níže): u stovek videí měsíčně by automatická video analýza stála desítky USD.
 
+## Živé hlášení z prohlížeče
+
+Google historii sledování živě nevydává (Data Portability API jen export jednou za 24 h, YouTube Data API historii nevrací). Živá analýza proto jde přes rozšíření prohlížeče (`extension/`, Manifest V3):
+
+```
+content.js na youtube.com: měří skutečné přehrávání (ne reklama, ne pauza), po prahu jednou
+  → background.js: POST /api/live/watch {url, title, channelName, channelUrl, watchedAt}
+  → LiveWatchService: video + knihovna + zhlédnutí (opakované hlášení do 3 h nic nezdvojí)
+     hotová/běžící analýza → vrátí ji (nic nestojí); jinak v rámci denního limitu analyze(trigger 'live')
+  → background.js se každých 5 s ptá na GET /api/videos/:id a ikonka ukáže ✓
+```
+
+- `live` a `auto` běhy sdílí denní limit (`trigger <> 'manual'`).
+- Pozdější import (Data Portability / Takeout) nepřidá zhlédnutí, které už bylo nahlášené živě do ±3 h.
+- Endpoint vyžaduje `content-type: application/json`, takže ho cizí web kvůli CORS preflightu (server žádné CORS hlavičky neposílá) nezavolá. Rozšíření má oprávnění jen pro `127.0.0.1` a `localhost`.
+
 ## Připojení účtu a automatická analýza nových videí
 
 ```

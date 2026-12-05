@@ -30,6 +30,7 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 | UI: vložení odkazu → „Analyzuje se“ → „Hotovo“ → detail → oprava → hledání → odkaz `&t=Ns`; chybový běh s `SEGMENTS_EMPTY`; mobil + tmavý režim, bez chyb v konzoli | Playwright proti lokální napodobenině Gemini API |
 | Připojení účtu Google: PKCE, šifrované tokeny, export → import → automatická analýza jen videí zhlédnutých po připojení, denní limit, navazující export, jednorázový přístup, odvolaný přístup, omezení počtu exportů, odpojení | integrační testy proti napodobenině Google |
 | UI panel „Účet YouTube“ a přesměrování na souhlas Google (`302` se správným rozsahem a PKCE) | ruční kontrola v kontejneru |
+| Živá analýza: rozšíření v Chromiu na napodobené stránce YouTube → po prahu hlášení → analýza (napodobenina Gemini) → popup „Analýza hotová · 8 segmentů“; limit, duplicity, odmítnutí cizího obsahu | Playwright s načteným rozšířením + integrační testy |
 
 ## Zbývá ověřit
 
@@ -44,7 +45,8 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 5. **Konce segmentů a věrnost popisů obrazu** jsme nezávisle neověřili přehráním. UI to uvádí pod segmenty.
 6. **Fakturované částky** vs. přepočet z ceníku.
 7. **Batch API:** pilot na více videích, než se zapne.
-8. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
+8. **Rozšíření na skutečném YouTube.** Selektory názvu a kanálu (`ytd-watch-metadata`) a třída reklamy `ad-showing` se mohou měnit; při chybě se použije název z titulku stránky. Ověřit i Safari (vyžaduje převod přes Xcode).
+9. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
 
 ## Mimo rozsah tohoto kroku (vědomě)
 

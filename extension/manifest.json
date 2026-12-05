@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Knowledge Engine – živá analýza YouTube",
+  "version": "0.1.0",
+  "description": "Když na YouTube sleduješ video, pošle ho tvému lokálnímu serveru Knowledge Engine k analýze.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Knowledge Engine"
+  }
+}

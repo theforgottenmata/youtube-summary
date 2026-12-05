@@ -35,10 +35,11 @@ create table portability_jobs (
 );
 create index portability_jobs_user on portability_jobs (user_id, created_at desc);
 
--- Kdo analýzu spustil: uživatel tlačítkem, nebo automatika po synchronizaci (kvůli dennímu limitu).
+-- Kdo analýzu spustil: uživatel tlačítkem, automatika po synchronizaci historie, nebo
+-- rozšíření prohlížeče během sledování (live). Automatické a live běhy sdílí denní limit.
 alter table analysis_runs add column trigger text not null default 'manual'
-  check (trigger in ('manual', 'auto'));
-create index analysis_runs_auto_created on analysis_runs (created_at) where trigger = 'auto';
+  check (trigger in ('manual', 'auto', 'live'));
+create index analysis_runs_auto_created on analysis_runs (created_at) where trigger <> 'manual';
 
 alter table history_imports drop constraint history_imports_source_check;
 alter table history_imports add constraint history_imports_source_check

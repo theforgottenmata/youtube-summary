@@ -105,6 +105,15 @@ export class ImportService {
     return this.#startRun(video, analyzer, options.trigger ?? 'manual');
   }
 
+  /** Běžící nebo znovu použitelná úspěšná analýza (bez spuštění nové). */
+  async existingAnalysis(videoId: string): Promise<{ run: RunRow; outcome: 'in_progress' | 'reused' } | null> {
+    const active = await this.#repo.findActiveRun(videoId);
+    if (active) return { run: active, outcome: 'in_progress' };
+    if (!this.#analyzer) return null;
+    const reusable = await this.#repo.findReusableRun(videoId, this.#analyzer.model, this.#analyzer.promptVersion);
+    return reusable ? { run: reusable, outcome: 'reused' } : null;
+  }
+
   async getVideoDetail(userId: string, videoId: string) {
     const video = await this.#requireVideoInLibrary(userId, videoId);
     const runs = await this.#repo.listRuns(video.id);

@@ -40,7 +40,7 @@ export interface RunRow {
   created_at: Date;
 }
 
-export type RunTrigger = 'manual' | 'auto';
+export type RunTrigger = 'manual' | 'auto' | 'live';
 
 /** Sloupce běhu bez surové odpovědi (ta se vrací jen na vyžádání). */
 const RUN_COLUMNS = `id, video_id, status, provider, model, model_version, prompt_version, response_shape,
@@ -236,6 +236,46 @@ export class Repository {
     );
   }
 
+  /**
+   * Zhlédnutí nahlášené živě z prohlížeče. Video, knihovna a zhlédnutí v jedné transakci;
+   * opakované hlášení stejného videa do 3 hodin (obnovení stránky) nové zhlédnutí nevytvoří.
+   */
+  async recordLiveWatch(
+    userId: string,
+    youtubeId: string,
+    sourceUrl: string,
+    meta: { title: string | null; channelName: string | null; channelUrl: string | null; watchedAt: Date },
+  ): Promise<{ video: VideoRow; eventCreated: boolean }> {
+    return this.db.transaction(async (tx) => {
+      const { rows } = await tx.query<VideoRow>(
+        `insert into videos (youtube_id, source_url, title, channel_name, channel_url)
+         values ($1, $2, $3, $4, $5)
+         on conflict (youtube_id) do update set
+           title = coalesce(videos.title, excluded.title),
+           channel_name = coalesce(videos.channel_name, excluded.channel_name),
+           channel_url = coalesce(videos.channel_url, excluded.channel_url)
+         returning *`,
+        [youtubeId, sourceUrl, meta.title, meta.channelName, meta.channelUrl],
+      );
+      const video = rows[0]!;
+      await tx.query(
+        `insert into library_items (user_id, video_id, added_at) values ($1, $2, $3) on conflict do nothing`,
+        [userId, video.id, meta.watchedAt],
+      );
+      const event = await tx.query(
+        `insert into watch_events (user_id, video_id, watched_at, product)
+         select $1, $2, $3, 'YouTube'
+          where not exists (
+            select 1 from watch_events w
+             where w.user_id = $1 and w.video_id = $2
+               and w.watched_at between $3::timestamptz - interval '3 hours' and $3::timestamptz + interval '3 hours')
+         on conflict do nothing`,
+        [userId, video.id, meta.watchedAt],
+      );
+      return { video, eventCreated: (event.affectedRows ?? 0) > 0 };
+    });
+  }
+
   async addToLibrary(userId: string, videoId: string): Promise<void> {
     await this.db.query(
       `insert into library_items (user_id, video_id) values ($1, $2) on conflict do nothing`,
@@ -382,6 +422,11 @@ export class Repository {
          select $2, v.id, x.watched_at, x.product, $3
            from ${recordset}
            join videos v on v.youtube_id = x.youtube_id
+          -- Zhlédnutí už zaznamenané živě z prohlížeče (bez importu) se nezdvojí.
+          where not exists (
+            select 1 from watch_events w
+             where w.user_id = $2 and w.video_id = v.id and w.history_import_id is null
+               and w.watched_at between x.watched_at - interval '3 hours' and x.watched_at + interval '3 hours')
          on conflict (user_id, video_id, watched_at) do nothing`,
         [input, userId, importId],
       );
@@ -671,10 +716,10 @@ export class Repository {
     );
   }
 
-  /** Počet automatických analýz za posledních 24 hodin (denní limit). */
+  /** Počet automatických a live analýz od daného okamžiku (denní limit). */
   async countAutoRunsSince(since: Date): Promise<number> {
     const { rows } = await this.db.query<{ n: number }>(
-      `select count(*)::int as n from analysis_runs where trigger = 'auto' and created_at >= $1`,
+      `select count(*)::int as n from analysis_runs where trigger <> 'manual' and created_at >= $1`,
       [since],
     );
     return rows[0]?.n ?? 0;

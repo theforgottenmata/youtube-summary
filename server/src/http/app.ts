@@ -14,12 +14,15 @@ import type {
 import { parseTakeoutText, TakeoutFormatError } from '../history/takeout.ts';
 import { ImportError, type ImportService } from '../import/import-service.ts';
 import { SyncError, type GoogleSyncService } from '../sync/google-sync.ts';
+import type { LiveWatchService } from '../live/live-watch.ts';
 
 export interface AppOptions {
   service: ImportService;
   repository: Repository;
   /** Připojení účtu Google; `null`, když chybí OAuth klient v konfiguraci. */
   sync?: GoogleSyncService | null;
+  /** Živé hlášení sledování z rozšíření prohlížeče. */
+  live?: LiveWatchService | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
   userId: string;
   model: string | null;
@@ -306,6 +309,21 @@ export function createApp(options: AppOptions): Server {
     if (method === 'POST' && path === '/api/google/disconnect') {
       await requireSync().disconnect(userId);
       return send(res, 200, await googleStatus());
+    }
+
+    // Rozšíření prohlížeče: „právě sleduji toto video“. Vyžaduje JSON (readJson), takže cizí
+    // web ho kvůli CORS preflightu poslat nemůže; rozšíření má k localhostu oprávnění.
+    if (method === 'POST' && path === '/api/live/watch') {
+      if (!options.live) throw new HttpError(503, 'LIVE_NOT_CONFIGURED', 'Živé hlášení není na serveru zapnuté.');
+      const result = await options.live.report(userId, await readJson(req));
+      return send(res, 200, {
+        analysis: result.analysis,
+        eventCreated: result.eventCreated,
+        autoRunsLast24h: result.autoRunsLast24h,
+        dailyLimit: result.dailyLimit,
+        video: videoDto(result.video),
+        run: result.run ? runDto(result.run) : null,
+      });
     }
 
     if (method === 'POST' && path === '/api/imports') {
