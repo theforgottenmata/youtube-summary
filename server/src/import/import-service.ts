@@ -3,7 +3,7 @@ import { canonicalVideoUrl, parseYouTubeId } from '../domain/youtube.ts';
 import { DEFAULT_SEGMENT_RULES, validateSegmentsPayload, type SegmentRules } from '../domain/segments.ts';
 import { ProviderError, type VideoAnalyzer } from '../gemini/client.ts';
 import { extractModelOutput, ResponseFormatError, type ExtractedOutput } from '../gemini/response.ts';
-import type { EffectiveSegmentRow, Repository, RunRow, SegmentCorrection, VideoRow } from '../db/repository.ts';
+import type { EffectiveSegmentRow, Repository, RunRow, RunTrigger, SegmentCorrection, VideoRow } from '../db/repository.ts';
 import type { VideoMetadataFetcher } from './metadata.ts';
 
 export class ImportError extends Error {
@@ -95,14 +95,14 @@ export class ImportService {
    * Analýza videa, které už je v knihovně (z historie nebo po chybě). Existující úspěšnou
    * analýzu se stejným modelem a zadáním znovu použije.
    */
-  async analyze(userId: string, videoId: string): Promise<ImportRequestResult> {
+  async analyze(userId: string, videoId: string, options: { trigger?: RunTrigger } = {}): Promise<ImportRequestResult> {
     const video = await this.#requireVideoInLibrary(userId, videoId);
     const active = await this.#repo.findActiveRun(video.id);
     if (active) return { video, run: active, outcome: 'in_progress' };
     const analyzer = this.#requireAnalyzer();
     const reusable = await this.#repo.findReusableRun(video.id, analyzer.model, analyzer.promptVersion);
     if (reusable) return { video, run: reusable, outcome: 'reused' };
-    return this.#startRun(video, analyzer);
+    return this.#startRun(video, analyzer, options.trigger ?? 'manual');
   }
 
   async getVideoDetail(userId: string, videoId: string) {
@@ -184,12 +184,13 @@ export class ImportService {
     return video;
   }
 
-  async #startRun(video: VideoRow, analyzer: VideoAnalyzer): Promise<ImportRequestResult> {
+  async #startRun(video: VideoRow, analyzer: VideoAnalyzer, trigger: RunTrigger = 'manual'): Promise<ImportRequestResult> {
     const { run, created } = await this.#repo.createRunOrGetActive(
       video.id,
       analyzer.provider,
       analyzer.model,
       analyzer.promptVersion,
+      trigger,
     );
     if (!created) return { video, run, outcome: 'in_progress' };
 

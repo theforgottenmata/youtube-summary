@@ -13,10 +13,13 @@ import type {
 } from '../db/repository.ts';
 import { parseTakeoutText, TakeoutFormatError } from '../history/takeout.ts';
 import { ImportError, type ImportService } from '../import/import-service.ts';
+import { SyncError, type GoogleSyncService } from '../sync/google-sync.ts';
 
 export interface AppOptions {
   service: ImportService;
   repository: Repository;
+  /** Připojení účtu Google; `null`, když chybí OAuth klient v konfiguraci. */
+  sync?: GoogleSyncService | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
   userId: string;
   model: string | null;
@@ -37,6 +40,11 @@ class HttpError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+function redirect(res: ServerResponse, location: string): void {
+  res.writeHead(302, { location, 'cache-control': 'no-store' });
+  res.end();
 }
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -212,6 +220,43 @@ async function serveStatic(staticDir: string, pathname: string, res: ServerRespo
 
 export function createApp(options: AppOptions): Server {
   const { service, repository, userId } = options;
+  const sync = options.sync ?? null;
+
+  function requireSync(): GoogleSyncService {
+    if (!sync) {
+      throw new HttpError(503, 'GOOGLE_NOT_CONFIGURED', 'Připojení účtu není nastavené: chybí GOOGLE_CLIENT_ID a GOOGLE_CLIENT_SECRET v prostředí serveru.');
+    }
+    return sync;
+  }
+
+  async function googleStatus() {
+    if (!sync) return { configured: false, connected: false };
+    const { connection, jobs, autoRunsLast24h, running } = await sync.status(userId);
+    return {
+      configured: true,
+      connected: connection !== null,
+      status: connection?.status ?? null,
+      connectedAt: connection?.connected_at ?? null,
+      analyzeFrom: connection?.analyze_from ?? null,
+      accessType: connection?.access_type ?? null,
+      lastSyncAt: connection?.last_sync_at ?? null,
+      nextSyncAt: connection?.next_sync_at ?? null,
+      lastExportTime: connection?.last_export_time ?? null,
+      lastError: connection?.last_error ?? null,
+      running,
+      dailyLimit: sync.dailyLimit,
+      autoRunsLast24h,
+      analyzerConfigured: service.analyzerConfigured,
+      jobs: jobs.map((j) => ({
+        state: j.state,
+        startTime: j.start_time,
+        exportTime: j.export_time,
+        error: j.error,
+        createdAt: j.created_at,
+        finishedAt: j.finished_at,
+      })),
+    };
+  }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -225,6 +270,42 @@ export function createApp(options: AppOptions): Server {
 
     if (method === 'GET' && path === '/api/config') {
       return send(res, 200, { analyzerConfigured: service.analyzerConfigured, model: options.model });
+    }
+
+    if (method === 'GET' && path === '/api/google/status') {
+      return send(res, 200, await googleStatus());
+    }
+
+    if (method === 'GET' && path === '/api/google/connect') {
+      return redirect(res, requireSync().authorizationUrl());
+    }
+
+    // Návrat z Google po souhlasu (prohlížeč, ne fetch): výsledek předáme klientovi v adrese.
+    if (method === 'GET' && path === '/api/google/callback') {
+      const s = requireSync();
+      const code = url.searchParams.get('code');
+      const state = url.searchParams.get('state') ?? '';
+      const denied = url.searchParams.get('error');
+      if (denied || !code) return redirect(res, `/?google=error&reason=${encodeURIComponent(denied ?? 'NO_CODE')}`);
+      try {
+        await s.completeConnection(userId, code, state);
+      } catch (error) {
+        if (error instanceof SyncError) return redirect(res, `/?google=error&reason=${encodeURIComponent(error.code)}`);
+        throw error;
+      }
+      // První export se spustí hned; analýza se týká jen videí zhlédnutých od teď.
+      void s.sync(userId).catch(() => undefined);
+      return redirect(res, '/?google=connected');
+    }
+
+    if (method === 'POST' && path === '/api/google/sync') {
+      const outcome = await requireSync().sync(userId, { force: url.searchParams.get('force') === '1' });
+      return send(res, 200, { outcome, status: await googleStatus() });
+    }
+
+    if (method === 'POST' && path === '/api/google/disconnect') {
+      await requireSync().disconnect(userId);
+      return send(res, 200, await googleStatus());
     }
 
     if (method === 'POST' && path === '/api/imports') {
@@ -373,7 +454,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

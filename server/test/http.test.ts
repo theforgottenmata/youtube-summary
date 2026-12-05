@@ -112,3 +112,11 @@ test('nahrání historie z Takeout a analýza videa z knihovny', async () => {
   const imports = await api('/api/history-imports');
   assert.equal(imports.body.items.length, 1);
 });
+
+test('připojení Google bez konfigurace: stav říká „nenastaveno“, connect vrací 503', async () => {
+  const status = await api('/api/google/status');
+  assert.deepEqual(status.body, { configured: false, connected: false });
+  const connect = await api('/api/google/connect');
+  assert.equal(connect.status, 503);
+  assert.equal(connect.body.error.code, 'GOOGLE_NOT_CONFIGURED');
+});

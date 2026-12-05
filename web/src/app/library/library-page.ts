@@ -6,6 +6,7 @@ import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
 import { formatNumber, hideImage } from '../core/format';
 import { HistoryImportPanel } from './history-import';
+import { GoogleConnectionPanel } from './google-connection';
 import type { ApiConfig, LibraryFilter, LibraryItem, LibrarySummary } from '../core/api.types';
 
 const POLL_MS = 2000;
@@ -21,7 +22,7 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
 
 @Component({
   selector: 'app-library-page',
-  imports: [FormsModule, RouterLink, DatePipe, StatusBadge, HistoryImportPanel],
+  imports: [FormsModule, RouterLink, DatePipe, StatusBadge, HistoryImportPanel, GoogleConnectionPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Knihovna</h1>
@@ -42,6 +43,8 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
         Začni importem historie sledování, nebo vlož odkaz na jedno video. U analyzovaných videí pak najdeš poznatky i s časem ve videu.
       </p>
     }
+
+    <app-google-connection (changed)="reload()" />
 
     <app-history-import [prominent]="summary()?.watchEvents === 0" (imported)="reload()" />
 

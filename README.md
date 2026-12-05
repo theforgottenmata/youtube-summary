@@ -48,6 +48,25 @@ cd server && npm run import-history -- "/cesta/historie-sledování.html"
 
 Opakovaný import stejného souboru nic nezdvojí.
 
+## Připojení účtu YouTube (automatická analýza nových videí)
+
+Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie a **nově zhlédnutá videa** (od okamžiku připojení) rovnou analyzuje. Stará historie se automaticky neanalyzuje. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 5 videí za 24 h, ~0,16 USD za video; `0` automatickou analýzu vypne).
+
+Jednorázové nastavení v Google Cloud Console (zhruba 10 minut):
+
+1. Vytvoř projekt na [console.cloud.google.com](https://console.cloud.google.com/).
+2. *APIs & Services → Library*: vyhledej **Data Portability API** a zapni ji.
+3. *Google Auth Platform* (dříve *OAuth consent screen*): typ **External**, vyplň název aplikace a e-mail. V *Audience* nech stav **Testing** a přidej svůj Google účet jako **test user**. V *Data Access* přidej rozsah `https://www.googleapis.com/auth/dataportability.myactivity.youtube`.
+4. *Clients → Create client*: typ **Desktop app**. Zkopíruj Client ID a Client secret.
+5. Do `server/.env` (ne do chatu ani Gitu) doplň:
+   ```
+   GOOGLE_CLIENT_ID=…
+   GOOGLE_CLIENT_SECRET=…
+   ```
+6. Restartuj server a v Knihovně klikni na **Připojit YouTube**. Na stránce souhlasu zvol přístup **na 30 nebo 180 dní** (jednorázový přístup načte historii jen jednou).
+
+Omezení: aplikace v režimu Testing dostává od Google přístup jen na 7 dní, pak je potřeba kliknout na „Připojit znovu“ (aplikace to sama ukáže). Trvalý přístup vyžaduje ověření aplikace u Google. Export připravuje Google, obvykle minuty až hodiny; nová videa se proto objeví se zpožděním, ne okamžitě. Tokeny jsou v databázi zašifrované klíčem ze souboru `server/data/token.key` (vznikne sám) nebo z `TOKEN_ENCRYPTION_KEY`.
+
 ## Ověření uložených výsledků Gemini
 
 Stejná validace jako při importu, nic se neukládá:

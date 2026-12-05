@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import type {
   ApiConfig,
   ImportResponse,
+  GoogleStatus,
   HistoryImport,
   LibraryFilter,
   LibraryPage,
@@ -61,6 +62,18 @@ export class ApiService {
     return firstValueFrom(
       this.#http.delete<{ segment: Segment }>(`/api/segments/${encodeURIComponent(id)}/correction`),
     ).then((r) => r.segment);
+  }
+
+  googleStatus(): Promise<GoogleStatus> {
+    return firstValueFrom(this.#http.get<GoogleStatus>('/api/google/status'));
+  }
+
+  googleSync(): Promise<GoogleStatus> {
+    return firstValueFrom(this.#http.post<{ status: GoogleStatus }>('/api/google/sync', {})).then((r) => r.status);
+  }
+
+  googleDisconnect(): Promise<GoogleStatus> {
+    return firstValueFrom(this.#http.post<GoogleStatus>('/api/google/disconnect', {}));
   }
 
   search(q: string): Promise<SearchResponse> {

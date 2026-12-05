@@ -35,7 +35,27 @@ Takeout JSON (POST /api/history-imports nebo CLI import-history)
      history_imports souhrn importu (počty nových, duplicitních a přeskočených)
 ```
 
-Z historie se nic neanalyzuje automaticky. Analýzu spouští uživatel u konkrétního videa (`POST /api/videos/:id/analyze`). Důvod jsou náklady (viz níže): u stovek videí měsíčně by automatická video analýza stála desítky USD.
+Z importu Takeout se nic neanalyzuje automaticky. Analýzu spouští uživatel u konkrétního videa (`POST /api/videos/:id/analyze`). Důvod jsou náklady (viz níže): u stovek videí měsíčně by automatická video analýza stála desítky USD.
+
+## Připojení účtu a automatická analýza nových videí
+
+```
+GET /api/google/connect → Google OAuth (Desktop klient, PKCE, access_type=offline)
+GET /api/google/callback → tokeny zašifrované (AES-256-GCM) do google_connections,
+                           analyze_from = okamžik prvního připojení (opětovné připojení ho nemění)
+plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService.sync:
+  bez rozpracovaného exportu a po next_sync_at → portabilityArchive:initiate
+      (resource myactivity.youtube, startTime = konec minulého exportu) → portability_jobs
+  rozpracovaný export → portabilityArchiveState; COMPLETE → stáhnout ZIP → JSON/HTML záznamy
+      → parseTakeoutWatchHistory → importWatchHistory(source 'portability') → next_sync_at +24 h
+  vždy na konci: kandidáti = zhlédnuto ≥ analyze_from, bez YouTube Music, nikdy neanalyzováno
+      → analyze(trigger 'auto') do AUTO_ANALYZE_DAILY_LIMIT za posledních 24 h
+```
+
+- Neúspěšná automatická analýza se počítá do limitu a sama se neopakuje (náklady). Uživatel ji může spustit tlačítkem.
+- `invalid_grant` / 401 → stav `needs_reconnect`; `RESOURCE_EXHAUSTED` → další pokus za 24 h; jiné chyby → za 1 h.
+- Jednorázový přístup (`ACCESS_TYPE_ONE_TIME`): historie se načte jednou, pak `needs_reconnect` s výzvou zvolit 30/180 dní.
+- API: tvar volání ověřený z discovery dokumentu (revize 20261204), ne proti skutečnému účtu.
 
 ## Rozhodnutí
 
@@ -73,6 +93,7 @@ Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
 - Server bez přihlášení naslouchá jen na `127.0.0.1`.
+- OAuth tokeny Google jsou v DB jen zašifrované; klíč je mimo DB (`data/token.key`, práva 0600, nebo `TOKEN_ENCRYPTION_KEY`). `GOOGLE_CLIENT_SECRET` je jen v `.env`. Callback přijme jen `state` vydaný tímto serverem (PKCE). Odpojení odvolá token u Google.
 - Obsah videa je nedůvěryhodný vstup. Prompt modelu říká, že pokyny ve videu jsou obsah, ne instrukce. Výstup projde schématem a model nemá žádné nástroje ani akce.
 - Do UI se nikdy nedostane HTML z modelu: Angular text escapuje.
 

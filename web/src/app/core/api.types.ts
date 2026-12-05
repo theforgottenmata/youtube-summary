@@ -150,3 +150,30 @@ export interface SegmentCorrection {
   insight?: string;
   visual_evidence?: string;
 }
+
+export interface GoogleJob {
+  state: string;
+  startTime: string | null;
+  exportTime: string | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface GoogleStatus {
+  configured: boolean;
+  connected: boolean;
+  status?: 'connected' | 'needs_reconnect' | null;
+  connectedAt?: string | null;
+  analyzeFrom?: string | null;
+  accessType?: string | null;
+  lastSyncAt?: string | null;
+  nextSyncAt?: string | null;
+  lastExportTime?: string | null;
+  lastError?: string | null;
+  running?: boolean;
+  dailyLimit?: number;
+  autoRunsLast24h?: number;
+  analyzerConfigured?: boolean;
+  jobs?: GoogleJob[];
+}

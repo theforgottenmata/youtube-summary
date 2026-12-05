@@ -36,13 +36,16 @@ export interface RunRow {
   error_code: string | null;
   error_message: string | null;
   validation_issues: ValidationIssue[] | null;
+  trigger: RunTrigger;
   created_at: Date;
 }
+
+export type RunTrigger = 'manual' | 'auto';
 
 /** Sloupce běhu bez surové odpovědi (ta se vrací jen na vyžádání). */
 const RUN_COLUMNS = `id, video_id, status, provider, model, model_version, prompt_version, response_shape,
   provider_state, started_at, finished_at, duration_ms, usage_metadata, error_code, error_message,
-  validation_issues, created_at`;
+  validation_issues, trigger, created_at`;
 
 export interface EffectiveSegmentRow {
   id: string;
@@ -94,6 +97,48 @@ export interface LibrarySummary {
 export interface WatchEventRow {
   watched_at: Date;
   product: string | null;
+}
+
+export interface GoogleConnectionRow {
+  user_id: string;
+  refresh_token_enc: string | null;
+  access_token_enc: string | null;
+  access_token_expires_at: Date | null;
+  scope: string | null;
+  access_type: string | null;
+  status: 'connected' | 'needs_reconnect';
+  connected_at: Date;
+  analyze_from: Date;
+  last_export_time: Date | null;
+  last_sync_at: Date | null;
+  next_sync_at: Date | null;
+  last_error: string | null;
+  updated_at: Date;
+}
+
+export interface GoogleConnectionPatch {
+  access_token_enc?: string;
+  access_token_expires_at?: Date;
+  refresh_token_enc?: string;
+  access_type?: string | null;
+  status?: 'connected' | 'needs_reconnect';
+  last_export_time?: Date;
+  last_sync_at?: Date;
+  next_sync_at?: Date | null;
+  last_error?: string | null;
+}
+
+export interface PortabilityJobRow {
+  id: string;
+  user_id: string;
+  archive_job_id: string;
+  state: string;
+  start_time: Date | null;
+  export_time: Date | null;
+  history_import_id: string | null;
+  error: string | null;
+  created_at: Date;
+  finished_at: Date | null;
 }
 
 export interface HistoryImportRow {
@@ -270,7 +315,12 @@ export class Repository {
    * Uloží historii v jedné transakci: videa (globálně, bez analýzy), knihovnu a zhlédnutí.
    * Opakovaný import stejného exportu nic nezdvojí (unikátní uživatel + video + čas).
    */
-  async importWatchHistory(userId: string, fileName: string | null, parsed: TakeoutParseResult): Promise<HistoryImportRow> {
+  async importWatchHistory(
+    userId: string,
+    fileName: string | null,
+    parsed: TakeoutParseResult,
+    source: 'takeout' | 'portability' = 'takeout',
+  ): Promise<HistoryImportRow> {
     const input = JSON.stringify(
       parsed.entries.map((e) => ({
         youtube_id: e.youtubeId,
@@ -288,7 +338,7 @@ export class Repository {
       const { rows: created } = await tx.query<{ id: string }>(
         `insert into history_imports (user_id, source, file_name, entries_total, events_created, events_duplicate,
            videos_new, skipped_removed, skipped_ads, skipped_invalid, first_watched_at, last_watched_at)
-         values ($1, 'takeout', $2, $3, 0, 0, 0, $4, $5, $6, $7, $8) returning id`,
+         values ($1, $9, $2, $3, 0, 0, 0, $4, $5, $6, $7, $8) returning id`,
         [
           userId,
           fileName,
@@ -298,6 +348,7 @@ export class Repository {
           parsed.stats.invalid,
           parsed.firstWatchedAt,
           parsed.lastWatchedAt,
+          source,
         ],
       );
       const importId = created[0]!.id;
@@ -383,13 +434,14 @@ export class Repository {
     provider: string,
     model: string,
     promptVersion: string,
+    trigger: RunTrigger = 'manual',
   ): Promise<{ run: RunRow; created: boolean }> {
     const { rows } = await this.db.query<RunRow>(
-      `insert into analysis_runs (video_id, status, provider, model, prompt_version)
-       values ($1, 'queued', $2, $3, $4)
+      `insert into analysis_runs (video_id, status, provider, model, prompt_version, trigger)
+       values ($1, 'queued', $2, $3, $4, $5)
        on conflict (video_id) where status in ('queued', 'running') do nothing
        returning ${RUN_COLUMNS}`,
-      [videoId, provider, model, promptVersion],
+      [videoId, provider, model, promptVersion, trigger],
     );
     if (rows[0]) return { run: rows[0], created: true };
     const active = await this.findActiveRun(videoId);
@@ -528,6 +580,124 @@ export class Repository {
 
   async deleteCorrection(segmentId: string): Promise<void> {
     await this.db.query('delete from segment_corrections where segment_id = $1', [segmentId]);
+  }
+
+  // --- připojení Google a automatická analýza ----------------------------------
+
+  async getGoogleConnection(userId: string): Promise<GoogleConnectionRow | null> {
+    const { rows } = await this.db.query<GoogleConnectionRow>('select * from google_connections where user_id = $1', [userId]);
+    return rows[0] ?? null;
+  }
+
+  async listGoogleConnections(): Promise<GoogleConnectionRow[]> {
+    const { rows } = await this.db.query<GoogleConnectionRow>(
+      "select * from google_connections where status = 'connected'",
+    );
+    return rows;
+  }
+
+  /** Nové připojení. `analyze_from` se nastaví jen poprvé, aby opětovné připojení nespustilo analýzu staré historie. */
+  async saveGoogleConnection(
+    userId: string,
+    tokens: { refreshTokenEnc: string; accessTokenEnc: string; expiresAt: Date; scope: string | null },
+    now: Date,
+  ): Promise<void> {
+    await this.db.query(
+      `insert into google_connections (user_id, refresh_token_enc, access_token_enc, access_token_expires_at, scope,
+         status, connected_at, analyze_from, next_sync_at, last_error, updated_at)
+       values ($1, $2, $3, $4, $5, 'connected', $6, $6, $6, null, $6)
+       on conflict (user_id) do update set
+         refresh_token_enc = excluded.refresh_token_enc,
+         access_token_enc = excluded.access_token_enc,
+         access_token_expires_at = excluded.access_token_expires_at,
+         scope = excluded.scope,
+         status = 'connected',
+         connected_at = excluded.connected_at,
+         access_type = null,
+         next_sync_at = excluded.next_sync_at,
+         last_error = null,
+         updated_at = excluded.updated_at`,
+      [userId, tokens.refreshTokenEnc, tokens.accessTokenEnc, tokens.expiresAt, tokens.scope, now],
+    );
+  }
+
+  async updateGoogleConnection(userId: string, patch: GoogleConnectionPatch): Promise<void> {
+    const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
+    if (entries.length === 0) return;
+    const sets = entries.map(([key], i) => `${key} = $${i + 2}`);
+    await this.db.query(
+      `update google_connections set ${sets.join(', ')}, updated_at = now() where user_id = $1`,
+      [userId, ...entries.map(([, v]) => v)],
+    );
+  }
+
+  async deleteGoogleConnection(userId: string): Promise<void> {
+    await this.db.query('delete from google_connections where user_id = $1', [userId]);
+  }
+
+  async findActivePortabilityJob(userId: string): Promise<PortabilityJobRow | null> {
+    const { rows } = await this.db.query<PortabilityJobRow>(
+      `select * from portability_jobs where user_id = $1 and state = 'IN_PROGRESS' order by created_at desc limit 1`,
+      [userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async listPortabilityJobs(userId: string, limit: number): Promise<PortabilityJobRow[]> {
+    const { rows } = await this.db.query<PortabilityJobRow>(
+      'select * from portability_jobs where user_id = $1 order by created_at desc limit $2',
+      [userId, limit],
+    );
+    return rows;
+  }
+
+  async createPortabilityJob(userId: string, archiveJobId: string, startTime: Date | null): Promise<PortabilityJobRow> {
+    const { rows } = await this.db.query<PortabilityJobRow>(
+      `insert into portability_jobs (user_id, archive_job_id, state, start_time) values ($1, $2, 'IN_PROGRESS', $3) returning *`,
+      [userId, archiveJobId, startTime],
+    );
+    return rows[0]!;
+  }
+
+  async finishPortabilityJob(
+    jobId: string,
+    patch: { state: string; exportTime?: string | null; historyImportId?: string | null; error?: string | null },
+  ): Promise<void> {
+    await this.db.query(
+      `update portability_jobs set state = $2, export_time = coalesce($3, export_time),
+         history_import_id = coalesce($4, history_import_id), error = $5, finished_at = now()
+       where id = $1`,
+      [jobId, patch.state, patch.exportTime ?? null, patch.historyImportId ?? null, patch.error ?? null],
+    );
+  }
+
+  /** Počet automatických analýz za posledních 24 hodin (denní limit). */
+  async countAutoRunsSince(since: Date): Promise<number> {
+    const { rows } = await this.db.query<{ n: number }>(
+      `select count(*)::int as n from analysis_runs where trigger = 'auto' and created_at >= $1`,
+      [since],
+    );
+    return rows[0]?.n ?? 0;
+  }
+
+  /**
+   * Kandidáti na automatickou analýzu: videa zhlédnutá od `from`, která ještě nikdy
+   * analyzovaná nebyla (ani neúspěšně), bez YouTube Music. Nejnovější první.
+   */
+  async listAutoAnalysisCandidates(userId: string, from: Date, limit: number): Promise<Array<{ video_id: string }>> {
+    if (limit <= 0) return [];
+    const { rows } = await this.db.query<{ video_id: string }>(
+      `select we.video_id
+         from watch_events we
+        where we.user_id = $1 and we.watched_at >= $2
+          and coalesce(we.product, 'YouTube') <> 'YouTube Music'
+          and not exists (select 1 from analysis_runs r where r.video_id = we.video_id)
+        group by we.video_id
+        order by max(we.watched_at) desc
+        limit $3`,
+      [userId, from, limit],
+    );
+    return rows;
   }
 
   // --- vyhledávání ------------------------------------------------------------
