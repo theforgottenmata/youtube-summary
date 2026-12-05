@@ -8,8 +8,12 @@ export interface HybridResult extends SearchRow {
 
 /** Konstanta Reciprocal Rank Fusion (běžná hodnota z literatury). */
 const RRF_K = 60;
-/** Pod touto podobností se výsledek jen podle významu nezobrazí (šum). */
-const MIN_SIMILARITY = 0.45;
+/**
+ * Pod touto podobností se výsledek jen podle významu nezobrazí (šum). Kalibrace na
+ * gemini-embedding-001 (768 rozměrů, česky, 5. 12. 2026): související 0,68–0,74,
+ * nesouvisející 0,52–0,64.
+ */
+const MIN_SIMILARITY = 0.66;
 
 /** Slova dotazu: jen písmena a číslice, max. 8 slov. Nic dalšího nejde do tsquery. */
 export function searchTerms(query: string): string[] {

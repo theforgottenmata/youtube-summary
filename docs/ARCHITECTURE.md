@@ -106,7 +106,7 @@ Globální jsou `videos`, `analysis_runs`, `segments` a `segment_corrections`. O
 
 ### 7. Vyhledávání: hybrid fulltext + embeddingy
 
-Aktuální stav (nahrazuje původní plán níže): embeddingy segmentů (`segment_embeddings`, pgvector v PGlite, HNSW, kosinová vzdálenost, 768 rozměrů, `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`) se počítají na pozadí z textu „název videa + téma + poznatek + obraz“ (platné hodnoty včetně opravy; změna textu → `content_hash` → přepočet). Dotaz jde paralelně do fulltextu i do vektorového hledání a výsledky se sloučí přes Reciprocal Rank Fusion (k = 60); čistě významové výsledky pod podobností 0,45 se zahodí. Podobná videa = průměr embeddingů segmentů videa → nejbližší segmenty jiných videí → nejlepší segment na video. Práh 0,45 je odhad; doladit na skutečných datech.
+Aktuální stav (nahrazuje původní plán níže): embeddingy segmentů (`segment_embeddings`, pgvector v PGlite, HNSW, kosinová vzdálenost, 768 rozměrů, `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`) se počítají na pozadí z textu „název videa + téma + poznatek + obraz“ (platné hodnoty včetně opravy; změna textu → `content_hash` → přepočet). Dotaz jde paralelně do fulltextu i do vektorového hledání a výsledky se sloučí přes Reciprocal Rank Fusion (k = 60); čistě významové výsledky pod podobností 0,66 se zahodí. Podobná videa = průměr embeddingů segmentů videa → nejbližší segmenty jiných videí → nejlepší segment na video. Práh 0,66 je z kalibrace na gemini-embedding-001 (související dotazy 0,68–0,74, nesouvisející 0,52–0,64); doladit na větší knihovně.
 
 Původní plán:
 Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá jako prefix a váhy jsou topic > insight > obraz a název. Vstup se před sestavením `tsquery` zredukuje na písmena a číslice.

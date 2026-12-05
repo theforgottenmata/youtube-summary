@@ -48,7 +48,7 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 6. **Fakturované částky** vs. přepočet z ceníku.
 7. **Batch API:** pilot na více videích, než se zapne.
 8. **Rozšíření na skutečném YouTube.** Selektory názvu a kanálu (`ytd-watch-metadata`) a třída reklamy `ad-showing` se mohou měnit; při chybě se použije název z titulku stránky. Ověřit i Safari (vyžaduje převod přes Xcode).
-9. **Embeddingy se skutečným klíčem:** název modelu (`npm run embeddings -- --check`), kvalita hledání česky a práh podobnosti 0,45.
+9. **Embeddingy se skutečným klíčem:** název modelu (`npm run embeddings -- --check`), model ověřen (768 rozměrů, kalibrace prahu 0,66 na 4 dotazech); zbývá kvalita na skutečné knihovně.
 10. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
 
 ## Mimo rozsah tohoto kroku (vědomě)
