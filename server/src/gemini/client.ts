@@ -53,13 +53,18 @@ export class GeminiClient implements VideoAnalyzer {
   }
 
   async analyze(videoUrl: string): Promise<unknown> {
+    return this.generate(buildSegmentsRequest(videoUrl));
+  }
+
+  /** Obecné volání generateContent s vlastním tělem požadavku (např. textové úlohy). */
+  async generate(request: Record<string, unknown>): Promise<unknown> {
     const url = `${this.#baseUrl}/models/${encodeURIComponent(this.model)}:generateContent`;
     let response: Response;
     try {
       response = await this.#fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': this.#apiKey },
-        body: JSON.stringify(buildSegmentsRequest(videoUrl)),
+        body: JSON.stringify(request),
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
     } catch (error) {

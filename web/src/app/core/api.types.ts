@@ -195,3 +195,40 @@ export interface GoogleStatus {
   analyzerConfigured?: boolean;
   jobs?: GoogleJob[];
 }
+
+export interface Recommendation {
+  id: string;
+  youtubeId: string;
+  title: string;
+  channelName: string | null;
+  publishedAt: string | null;
+  durationS: number | null;
+  viewCount: number | null;
+  thumbnailUrl: string;
+  url: string;
+  score: number;
+  status: 'new' | 'opened' | 'dismissed';
+  reason: { videoId: string; title: string | null } | null;
+  libraryVideoId: string | null;
+}
+
+export interface DiscoverTopic {
+  id: string;
+  label: string;
+  queries: string[];
+  weight: number;
+  recentShare: number;
+  videoCount: number;
+  examples: Array<{ videoId: string; title: string | null; channelName: string | null }>;
+  library: Array<{ videoId: string; youtubeId: string; title: string | null; channelName: string | null }>;
+  recommendations: Recommendation[];
+}
+
+export interface DiscoverState {
+  configured: { embeddings: boolean; youtube: boolean };
+  running: boolean;
+  lastError: string | null;
+  titleEmbeddings: { embedded: number; total: number } | null;
+  profile: { createdAt: string; videosUsed: number; labeledBy: string } | null;
+  topics: DiscoverTopic[];
+}

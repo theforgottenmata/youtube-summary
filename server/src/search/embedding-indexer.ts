@@ -1,5 +1,6 @@
 import type { Repository } from '../db/repository.ts';
 import { MAX_BATCH, type TextEmbedder } from '../gemini/embeddings.ts';
+import type { DiscoverRepository } from '../discover/discover-repository.ts';
 
 /**
  * Dopočítává embeddingy segmentů na pozadí: po startu (stávající analýzy), po každé nové
@@ -9,6 +10,8 @@ export class EmbeddingIndexer {
   readonly #repo: Repository;
   readonly #embedder: TextEmbedder;
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
+  readonly #discover: DiscoverRepository | null;
+  readonly #pauseMs: number;
   #running: Promise<void> | null = null;
   #again = false;
   lastError: string | null = null;
@@ -16,11 +19,17 @@ export class EmbeddingIndexer {
   constructor(options: {
     repository: Repository;
     embedder: TextEmbedder;
+    /** Když je zadané, doplňuje i embeddingy názvů videí z historie (pro Objevuj). */
+    discover?: DiscoverRepository | null;
+    /** Pauza mezi dávkami (šetrnost k limitům API při prvním doplnění tisíců videí). */
+    pauseMs?: number;
     log?: (message: string, details?: Record<string, unknown>) => void;
   }) {
     this.#repo = options.repository;
     this.#embedder = options.embedder;
     this.#log = options.log ?? (() => {});
+    this.#discover = options.discover ?? null;
+    this.#pauseMs = options.pauseMs ?? 0;
   }
 
   get model(): string {
@@ -43,20 +52,39 @@ export class EmbeddingIndexer {
     while (this.#running) await this.#running;
   }
 
-  /** Doplní vše, co chybí. Vrací počet nových embeddingů. */
+  /** Doplní vše, co chybí (segmenty, pak názvy videí). Vrací počet nových embeddingů. */
   async runOnce(): Promise<number> {
     let total = 0;
     for (;;) {
       const batch = await this.#repo.listSegmentsNeedingEmbedding(this.#embedder.model, MAX_BATCH);
-      if (batch.length === 0) return total;
+      if (batch.length === 0) break;
       const vectors = await this.#embedder.embedDocuments(batch.map((b) => b.content));
       await this.#repo.saveEmbeddings(
         this.#embedder.model,
         batch.map((b, i) => ({ segmentId: b.segment_id, contentHash: b.content_hash, embedding: vectors[i]! })),
       );
       total += batch.length;
-      if (batch.length < MAX_BATCH) return total;
+      if (batch.length < MAX_BATCH) break;
+      await this.#pause();
     }
+    if (!this.#discover) return total;
+    for (;;) {
+      const batch = await this.#discover.listVideosNeedingEmbedding(this.#embedder.model, MAX_BATCH);
+      if (batch.length === 0) break;
+      const vectors = await this.#embedder.embedDocuments(batch.map((b) => b.content));
+      await this.#discover.saveVideoEmbeddings(
+        this.#embedder.model,
+        batch.map((b, i) => ({ videoId: b.video_id, contentHash: b.content_hash, embedding: vectors[i]! })),
+      );
+      total += batch.length;
+      if (batch.length < MAX_BATCH) break;
+      await this.#pause();
+    }
+    return total;
+  }
+
+  #pause(): Promise<void> {
+    return this.#pauseMs > 0 ? new Promise((r) => setTimeout(r, this.#pauseMs)) : Promise.resolve();
   }
 
   async #loop(): Promise<void> {
@@ -65,7 +93,7 @@ export class EmbeddingIndexer {
       try {
         const count = await this.runOnce();
         this.lastError = null;
-        if (count > 0) this.#log('Embeddingy doplněny', { segments: count, model: this.#embedder.model });
+        if (count > 0) this.#log('Embeddingy doplněny', { items: count, model: this.#embedder.model });
       } catch (error) {
         this.lastError = error instanceof Error ? error.message : String(error);
         this.#log('Embeddingy se nepodařilo doplnit', { error: this.lastError });

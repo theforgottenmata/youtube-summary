@@ -64,6 +64,18 @@ cd server && npm run embeddings
 
 Když embeddingy nejsou k dispozici, hledání tiše použije jen fulltext.
 
+## Objevuj: témata a doporučení nových videí
+
+Stránka **Objevuj** sestaví z celé historie sledování tvoje témata zájmu (embeddingy názvů všech zhlédnutých videí → shluky → pojmenování přes Gemini) a ukáže, kolik sledování které téma tvoří a jestli je teď aktuální. Ke každému tématu najde přes YouTube Data API nová videa, která jsi ještě neviděl, seřadí je podle shody s tématem a ukáže, kterému zhlédnutému videu se podobají. Analyzuje se jen to, na co klikneš (**Analyzovat**); **Nezajímá mě** video skryje natrvalo. Obnovuje se samo jednou denně.
+
+Bez `YOUTUBE_API_KEY` funguje jen profil zájmů. Klíč (zdarma):
+
+1. V [console.cloud.google.com](https://console.cloud.google.com/) (stejný projekt jako pro připojení účtu, nebo nový) *APIs & Services → Library* → **YouTube Data API v3** → *Enable*.
+2. *APIs & Services → Credentials → Create credentials → API key*. U klíče v *API restrictions* zvol **Restrict key** → jen *YouTube Data API v3*.
+3. Do `server/.env`: `YOUTUBE_API_KEY=…` a restartuj server.
+
+Kvóta: jedno obnovení stojí asi 100 jednotek za dotaz (10 témat × 2 dotazy ≈ 2 000 z denních 10 000). Embeddingy názvů celé historie (tisíce videí) se po prvním startu dopočítávají několik minut a stojí řádově centy.
+
 ## Jeden proces nad databází
 
 PGlite smí data otevřít jen jeden proces. Server i příkazy (`import-history`, `import-result`, `embeddings`) proto drží zámek `data/pglite.lock`; druhý proces se odmítne spustit s vysvětlením. Zámek po spadlém procesu se převezme automaticky.

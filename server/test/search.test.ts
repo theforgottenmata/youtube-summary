@@ -3,46 +3,16 @@ import assert from 'node:assert/strict';
 import type { PGlite } from '@electric-sql/pglite';
 import { openDatabase } from '../src/db/database.ts';
 import { Repository } from '../src/db/repository.ts';
-import { GeminiEmbedder, normalize, type TextEmbedder } from '../src/gemini/embeddings.ts';
+import { GeminiEmbedder } from '../src/gemini/embeddings.ts';
 import { ImportService } from '../src/import/import-service.ts';
 import { EmbeddingIndexer } from '../src/search/embedding-indexer.ts';
 import { SearchService } from '../src/search/search-service.ts';
-import { fixture, StubAnalyzer } from './helpers.ts';
+import { ConceptEmbedder, fixture, StubAnalyzer } from './helpers.ts';
 
 const USER = 'local';
 const DIMS = 768;
 
-/**
- * Falešný embedder: slova ze stejné „významové skupiny“ míří do stejného rozměru, takže
- * „odpočinek“ najde segment „Regenerace“, i když nesdílí žádné slovo. Ostatní slova slabě.
- */
-const CONCEPTS: Array<[number, RegExp]> = [
-  [0, /^(prst|hangboard|úchop|lišt|vis)/],
-  [1, /^(regener|odpoč|spánek|zotav|pauz)/],
-  [2, /^(vař|recept|těsto|pečen|kuchyn)/],
-];
-class FakeEmbedder implements TextEmbedder {
-  readonly model = 'fake-embedding';
-  readonly dimensions = DIMS;
-  documents = 0;
-  #vector(text: string): number[] {
-    const v = new Array<number>(DIMS).fill(0);
-    for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
-      const concept = CONCEPTS.find(([, re]) => re.test(word));
-      const i = concept ? concept[0] : 10 + ([...word].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % (DIMS - 10));
-      v[i] = v[i]! + (concept ? 1 : 0.15);
-    }
-    v[DIMS - 1] = v[DIMS - 1]! + 0.01;
-    return normalize(v, DIMS);
-  }
-  async embedDocuments(texts: string[]) {
-    this.documents += texts.length;
-    return texts.map((t) => this.#vector(t));
-  }
-  async embedQuery(text: string) {
-    return this.#vector(text);
-  }
-}
+class FakeEmbedder extends ConceptEmbedder {}
 
 const CLIMBING = fixture('api-generate-content.synthetic.json');
 function response(segments: Array<[number, number, string, string]>) {

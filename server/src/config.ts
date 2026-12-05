@@ -19,6 +19,10 @@ export interface Config {
   tokenKeyFile: string;
   /** Max. automatických analýz nově zhlédnutých videí za 24 h; 0 = vypnuto. */
   autoAnalyzeDailyLimit: number;
+  /** Klíč YouTube Data API v3 pro doporučení nových videí; bez něj jen profil zájmů. */
+  youtubeApiKey: string | null;
+  /** Jen pro testy proti napodobenině API. */
+  youtubeBaseUrl: string | null;
   /** Model pro embeddingy (hledání podle významu); `off` = vypnuto. */
   embeddingModel: string | null;
   /** Jak často plánovač kontroluje export (ms). */
@@ -45,6 +49,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env['GOOGLE_REDIRECT_URI']?.trim() || `http://127.0.0.1:${Number(env['PORT'] ?? 3000)}/api/google/callback`,
     tokenEncryptionKey: env['TOKEN_ENCRYPTION_KEY']?.trim() || null,
     tokenKeyFile: env['TOKEN_KEY_FILE'] ?? `${serverRoot}data/token.key`,
+    youtubeApiKey: env['YOUTUBE_API_KEY']?.trim() || null,
+    youtubeBaseUrl: env['YOUTUBE_BASE_URL']?.trim() || null,
     embeddingModel: embeddingModel(env['EMBEDDING_MODEL']),
     autoAnalyzeDailyLimit: nonNegativeInt(env['AUTO_ANALYZE_DAILY_LIMIT'], 5),
     syncIntervalMs: nonNegativeInt(env['SYNC_INTERVAL_MINUTES'], 10) * 60_000 || 10 * 60_000,

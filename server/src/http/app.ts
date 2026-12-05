@@ -16,6 +16,7 @@ import { ImportError, type ImportService } from '../import/import-service.ts';
 import { SyncError, type GoogleSyncService } from '../sync/google-sync.ts';
 import type { LiveWatchService } from '../live/live-watch.ts';
 import { SearchService } from '../search/search-service.ts';
+import { DiscoverError, type DiscoverService } from '../discover/discover-service.ts';
 
 export interface AppOptions {
   service: ImportService;
@@ -24,6 +25,10 @@ export interface AppOptions {
   sync?: GoogleSyncService | null;
   /** Hledání (fulltext + volitelně podle významu). Výchozí: jen fulltext. */
   search?: SearchService | null;
+  /** Objevuj: profil zájmů a doporučení nových videí. */
+  discover?: DiscoverService | null;
+  /** Po importu historie (např. dopočítat embeddingy názvů). */
+  onHistoryImported?: () => void;
   /** Živé hlášení sledování z rozšíření prohlížeče. */
   live?: LiveWatchService | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
@@ -327,6 +332,34 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if (path.startsWith('/api/discover')) {
+      const discover = options.discover;
+      if (!discover) throw new HttpError(503, 'DISCOVER_NOT_CONFIGURED', 'Objevuj není na serveru zapnuté.');
+      if (method === 'GET' && path === '/api/discover') return send(res, 200, await discover.state(userId));
+      if (method === 'POST' && path === '/api/discover/refresh') {
+        const result = await discover.refresh(userId);
+        return send(res, 200, { result, state: await discover.state(userId) });
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/discover/recommendations/(${UUID})/dismiss$`)))) {
+        await discover.dismiss(userId, match[1]!);
+        return send(res, 200, { ok: true });
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/discover/recommendations/(${UUID})/open$`)))) {
+        await discover.open(userId, match[1]!);
+        return send(res, 200, { ok: true });
+      }
+      // Analýza doporučeného videa: přidá ho do knihovny a spustí analýzu (ručně, mimo denní limit).
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/discover/recommendations/(${UUID})/analyze$`)))) {
+        const youtubeId = await discover.open(userId, match[1]!);
+        const result = await service.requestImport(userId, youtubeId);
+        return send(res, result.outcome === 'started' ? 202 : 200, {
+          outcome: result.outcome,
+          video: videoDto(result.video),
+          run: runDto(result.run),
+        });
+      }
+    }
+
     if (method === 'POST' && path === '/api/imports') {
       const body = (await readJson(req)) as { url?: unknown };
       if (typeof body?.url !== 'string' || !body.url.trim()) {
@@ -394,6 +427,7 @@ export function createApp(options: AppOptions): Server {
         throw error;
       }
       const result = await repository.importWatchHistory(userId, fileName, parsed);
+      options.onHistoryImported?.();
       return send(res, 201, { import: historyImportDto(result) });
     }
 
@@ -491,7 +525,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

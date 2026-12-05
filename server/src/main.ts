@@ -13,6 +13,10 @@ import { LiveWatchService } from './live/live-watch.ts';
 import { GeminiEmbedder } from './gemini/embeddings.ts';
 import { EmbeddingIndexer } from './search/embedding-indexer.ts';
 import { SearchService } from './search/search-service.ts';
+import { DiscoverRepository } from './discover/discover-repository.ts';
+import { DiscoverService } from './discover/discover-service.ts';
+import { GeminiTopicLabeler } from './discover/labeler.ts';
+import { YouTubeClient } from './discover/youtube.ts';
 
 const config = loadConfig();
 const db = await openDatabaseOrExit(config.dataDir);
@@ -38,10 +42,13 @@ const embedder =
         ...(config.geminiBaseUrl ? { baseUrl: config.geminiBaseUrl } : {}),
       })
     : null;
+const discoverRepository = new DiscoverRepository(db);
 const indexer = embedder
   ? new EmbeddingIndexer({
       repository,
       embedder,
+      discover: discoverRepository,
+      pauseMs: 500,
       log: (message, details) => console.log(`[hledání] ${message}`, details ? JSON.stringify(details) : ''),
     })
   : null;
@@ -67,12 +74,28 @@ const sync =
         portability: new PortabilityClient(),
         cipher: await TokenCipher.load({ envKey: config.tokenEncryptionKey, keyFile: config.tokenKeyFile }),
         dailyLimit: config.autoAnalyzeDailyLimit,
+        onHistoryImported: () => indexer?.schedule(),
         log: (message, details) => console.log(`[google] ${message}`, details ? JSON.stringify(details) : ''),
       })
     : null;
 if (!sync) console.warn('GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET nejsou nastavené: připojení účtu YouTube je vypnuté.');
 
+const discover = new DiscoverService({
+  discover: discoverRepository,
+  embedder,
+  youtube: config.youtubeApiKey ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) }) : null,
+  labeler: analyzer instanceof GeminiClient ? new GeminiTopicLabeler(analyzer) : null,
+  prepare: async () => {
+    if (!indexer) return;
+    indexer.schedule();
+    await indexer.whenIdle();
+  },
+  log: (message, details) => console.log(`[objevuj] ${message}`, details ? JSON.stringify(details) : ''),
+});
+
 const server = createApp({
+  discover,
+  onHistoryImported: () => indexer?.schedule(),
   service,
   repository,
   sync,
@@ -87,7 +110,11 @@ const server = createApp({
 let indexTimer: NodeJS.Timeout | null = null;
 if (indexer) {
   indexer.schedule();
-  indexTimer = setInterval(() => indexer.schedule(), 10 * 60_000);
+  // Po doplnění embeddingů jednou denně obnovit profil zájmů a doporučení.
+  indexTimer = setInterval(() => {
+    indexer.schedule();
+    void indexer.whenIdle().then(() => discover.refreshIfStale(config.userId));
+  }, 10 * 60_000);
   indexTimer.unref();
 }
 

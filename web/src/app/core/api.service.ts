@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import type {
   ApiConfig,
   ImportResponse,
+  DiscoverState,
   GoogleStatus,
   HistoryImport,
   LibraryFilter,
@@ -79,6 +80,26 @@ export class ApiService {
 
   googleDisconnect(): Promise<GoogleStatus> {
     return firstValueFrom(this.#http.post<GoogleStatus>('/api/google/disconnect', {}));
+  }
+
+  discover(): Promise<DiscoverState> {
+    return firstValueFrom(this.#http.get<DiscoverState>('/api/discover'));
+  }
+
+  discoverRefresh(): Promise<DiscoverState> {
+    return firstValueFrom(this.#http.post<{ state: DiscoverState }>('/api/discover/refresh', {})).then((r) => r.state);
+  }
+
+  dismissRecommendation(id: string): Promise<void> {
+    return firstValueFrom(this.#http.post<void>(`/api/discover/recommendations/${encodeURIComponent(id)}/dismiss`, {}));
+  }
+
+  openRecommendation(id: string): Promise<void> {
+    return firstValueFrom(this.#http.post<void>(`/api/discover/recommendations/${encodeURIComponent(id)}/open`, {}));
+  }
+
+  analyzeRecommendation(id: string): Promise<ImportResponse> {
+    return firstValueFrom(this.#http.post<ImportResponse>(`/api/discover/recommendations/${encodeURIComponent(id)}/analyze`, {}));
   }
 
   search(q: string): Promise<SearchResponse> {

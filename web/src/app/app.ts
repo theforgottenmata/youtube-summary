@@ -13,6 +13,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
       </a>
       <nav aria-label="Hlavní navigace">
         <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Knihovna</a>
+        <a routerLink="/discover" routerLinkActive="active">Objevuj</a>
         <a routerLink="/search" routerLinkActive="active">Hledat</a>
       </nav>
     </header>

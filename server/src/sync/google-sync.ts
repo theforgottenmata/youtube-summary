@@ -18,6 +18,8 @@ export interface GoogleSyncOptions {
   cipher: TokenCipher;
   /** Max. automatických analýz za posledních 24 hodin. 0 = automatická analýza vypnutá. */
   dailyLimit: number;
+  /** Po importu nové historie (např. dopočítat embeddingy názvů). */
+  onHistoryImported?: () => void;
   now?: () => Date;
   log?: (message: string, details?: Record<string, unknown>) => void;
 }
@@ -54,6 +56,7 @@ export class GoogleSyncService {
   readonly #now: () => Date;
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
   readonly dailyLimit: number;
+  readonly #onHistoryImported: () => void;
   /** Jedna synchronizace na uživatele naráz (plánovač a tlačítko se nesmí překrývat). */
   readonly #running = new Map<string, Promise<SyncOutcome>>();
 
@@ -66,6 +69,7 @@ export class GoogleSyncService {
     this.dailyLimit = Math.max(0, Math.floor(options.dailyLimit));
     this.#now = options.now ?? (() => new Date());
     this.#log = options.log ?? (() => {});
+    this.#onHistoryImported = options.onHistoryImported ?? (() => {});
   }
 
   authorizationUrl(): string {
@@ -212,6 +216,7 @@ export class GoogleSyncService {
         'portability',
       );
       historyImportId = row.id;
+      this.#onHistoryImported();
       imported = { eventsCreated: row.events_created, videosNew: row.videos_new };
     }
     await this.#repo.finishPortabilityJob(job.id, {

@@ -73,6 +73,25 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
 - Jednorázový přístup (`ACCESS_TYPE_ONE_TIME`): historie se načte jednou, pak `needs_reconnect` s výzvou zvolit 30/180 dní.
 - API: tvar volání ověřený z discovery dokumentu (revize 20261204), ne proti skutečnému účtu.
 
+## Objevuj (profil zájmů a doporučení)
+
+```
+názvy + kanály všech videí v knihovně → video_embeddings (stejný embedder jako segmenty)
+profil: zhlédnutá videa (bez YouTube Music), váha = (1 + ln(1 + počet zhlédnutí)) × (0,25 + 0,75 × 0,5^(stáří/60 dní))
+  → max. 3 000 nejvýznamnějších → vážené sférické k-means (k = √(n/8), 3–14, deterministické)
+  → shluky ≥ 2 % váhy a ≥ 3 videa, max. 10 → 15 nejbližších názvů → Gemini: český název + 2 dotazy
+    (záloha bez modelu: nejčastější slova) → stejně pojmenovaná témata se sloučí
+doporučení: dotazy → YouTube search.list (25 výsledků, 100 jednotek) → bez videí v knihovně
+  a dřív zamítnutých/otevřených → videos.list (délka, zhlédnutí; 1 jednotka/50 videí)
+  → bez Shorts (< 3 min), přenosů a > 4 h → embedding názvu + popisu
+  → skóre = kosinus se středem tématu + log10(zhlédnutí)/100 → 6 na téma, max. 2 od kanálu
+  → důvod = nejpodobnější zhlédnuté video tématu
+```
+
+- Profil se obnovuje sám jednou denně (plánovač po doplnění embeddingů) nebo tlačítkem; nový profil nahradí starý. Doporučení ve stavu `new` se při obnovení nahradí, zamítnutá a otevřená zůstávají, aby se nevracela.
+- Názvy videí jdou do Gemini jako data s pokynem ignorovat instrukce v nich; výstup prochází schématem.
+- Shlukování 3 000 × 768 trvá ~0,2 s (kontejner).
+
 ## Rozhodnutí
 
 ### 1. Výchozí cesta je přímé `generateContent`, ne Batch API

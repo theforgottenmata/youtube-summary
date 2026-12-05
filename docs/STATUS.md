@@ -33,6 +33,7 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 | Živá analýza: rozšíření v Chromiu na napodobené stránce YouTube → po prahu hlášení → analýza (napodobenina Gemini) → popup „Analýza hotová · 8 segmentů“; limit, duplicity, odmítnutí cizího obsahu | Playwright s načteným rozšířením + integrační testy |
 | Hledání podle významu: embeddingy se doplní samy po analýze i opravě, hybridní řazení, štítek „podobný význam“, podobná videa, záloha na fulltext; tvar požadavku Gemini embeddings | integrační testy (falešný embedder) + Playwright proti napodobenině |
 | Zámek databáze: druhý proces se odmítne se srozumitelnou hláškou, zámek se po ukončení uvolní, opuštěný se převezme | test + ruční kontrola |
+| Objevuj: embeddingy názvů celé historie, témata (váha, aktuálnost), pojmenování přes Gemini se zálohou, sloučení duplicit, doporučení bez viděných/Shorts/přenosů, důvod, kvóta, zamítnutí přetrvá obnovení, analýza doporučení | integrační testy + Playwright proti napodobenině Gemini a YouTube API (desktop, mobil, tmavý režim) |
 
 ## Zbývá ověřit
 
@@ -49,7 +50,8 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 7. **Batch API:** pilot na více videích, než se zapne.
 8. **Rozšíření na skutečném YouTube.** Selektory názvu a kanálu (`ytd-watch-metadata`) a třída reklamy `ad-showing` se mohou měnit; při chybě se použije název z titulku stránky. Ověřit i Safari (vyžaduje převod přes Xcode).
 9. **Embeddingy se skutečným klíčem:** název modelu (`npm run embeddings -- --check`), model ověřen (768 rozměrů, kalibrace prahu 0,66 na 4 dotazech); zbývá kvalita na skutečné knihovně.
-10. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
+10. **Objevuj na skutečné historii:** kvalita témat (počet, pojmenování), doporučení z YouTube Data API se skutečným klíčem, rychlost prvního doplnění embeddingů ~7 500 názvů a limity API.
+11. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
 
 ## Mimo rozsah tohoto kroku (vědomě)
 
