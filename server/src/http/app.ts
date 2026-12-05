@@ -15,12 +15,15 @@ import { parseTakeoutText, TakeoutFormatError } from '../history/takeout.ts';
 import { ImportError, type ImportService } from '../import/import-service.ts';
 import { SyncError, type GoogleSyncService } from '../sync/google-sync.ts';
 import type { LiveWatchService } from '../live/live-watch.ts';
+import { SearchService } from '../search/search-service.ts';
 
 export interface AppOptions {
   service: ImportService;
   repository: Repository;
   /** Připojení účtu Google; `null`, když chybí OAuth klient v konfiguraci. */
   sync?: GoogleSyncService | null;
+  /** Hledání (fulltext + volitelně podle významu). Výchozí: jen fulltext. */
+  search?: SearchService | null;
   /** Živé hlášení sledování z rozšíření prohlížeče. */
   live?: LiveWatchService | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
@@ -176,10 +179,7 @@ function intParam(value: string | null, fallback: number, min: number, max: numb
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }
 
-/** Slova dotazu: jen písmena a číslice, max. 8 slov. Nic dalšího nejde do tsquery. */
-export function searchTerms(query: string): string[] {
-  return (query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8);
-}
+export { searchTerms } from '../search/search-service.ts';
 
 // --- statické soubory klienta ----------------------------------------------------
 
@@ -224,6 +224,7 @@ async function serveStatic(staticDir: string, pathname: string, res: ServerRespo
 export function createApp(options: AppOptions): Server {
   const { service, repository, userId } = options;
   const sync = options.sync ?? null;
+  const search = options.search ?? new SearchService({ repository, embedder: null });
 
   function requireSync(): GoogleSyncService {
     if (!sync) {
@@ -434,13 +435,13 @@ export function createApp(options: AppOptions): Server {
     }
 
     if (method === 'GET' && path === '/api/search') {
-      const q = url.searchParams.get('q') ?? '';
-      const terms = searchTerms(q);
-      const rows = await repository.searchSegments(userId, terms, 30);
+      const q = (url.searchParams.get('q') ?? '').slice(0, 300);
+      const { terms, semantic, results } = await search.search(userId, q, 30);
       return send(res, 200, {
         query: q,
         terms,
-        results: rows.map((row) => ({
+        semantic,
+        results: results.map((row) => ({
           segmentId: row.segment_id,
           videoId: row.video_id,
           youtubeId: row.youtube_id,
@@ -455,6 +456,24 @@ export function createApp(options: AppOptions): Server {
           corrected: row.corrected,
           url: timestampUrl(row.youtube_id, row.start_s),
           rank: row.rank,
+          match: row.match,
+        })),
+      });
+    }
+
+    if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/similar$`)))) {
+      await service.getVideoDetail(userId, match[1]!); // 404 pro video mimo knihovnu
+      const rows = await search.similarVideos(userId, match[1]!, 6);
+      return send(res, 200, {
+        enabled: search.semanticEnabled,
+        items: rows.map((r) => ({
+          videoId: r.video_id,
+          youtubeId: r.youtube_id,
+          title: r.title,
+          channelName: r.channel_name,
+          thumbnailUrl: r.thumbnail_url ?? thumbnailUrl(r.youtube_id),
+          similarity: r.similarity,
+          segment: { id: r.segment_id, startS: r.start_s, topic: r.topic, url: timestampUrl(r.youtube_id, r.start_s) },
         })),
       });
     }

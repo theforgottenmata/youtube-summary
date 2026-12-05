@@ -85,7 +85,10 @@ Kontroluje se počet segmentů 5–8, povinná pole, celočíselné nezáporné 
 ### 3. Výstup modelu se po uložení nemění, opravy jsou zvlášť
 `segments` drží přesně to, co vrátil model. `segment_corrections` drží jen změněná pole a view `segments_effective` je spojí. UI ukazuje původní hodnoty a umí opravu vrátit. Odkaz `…&t=Ns` se vždy odvozuje z platného času.
 
-### 4. Idempotence a obnova
+### 4. Idempotence, obnova a jeden proces
+
+PGlite neumí víc procesů nad stejnými daty (souběh 4. 12. 2026 poškodil databázi). `openDatabase` proto drží zámek `<data>.lock` s PID; druhý živý proces se odmítne, zámek mrtvého procesu se převezme.
+
 - Unikátní `videos.youtube_id`, takže stejné video nevznikne dvakrát.
 - Částečný unikátní index na `analysis_runs(video_id) where status in ('queued','running')`, takže dva souběžné importy založí jeden běh **[fakt: test]**.
 - Znovupoužití analýzy podle `(model, prompt_version)`. Při změně zadání zvyš `PROMPT_VERSION`.
@@ -101,7 +104,11 @@ Kontroluje se počet segmentů 5–8, povinná pole, celočíselné nezáporné 
 ### 6. Oddělení sdílených a osobních dat už v prototypu
 Globální jsou `videos`, `analysis_runs`, `segments` a `segment_corrections`. Osobní jsou `library_items`, `watch_events` a `history_imports`; knihovna i vyhledávání se filtrují přes uživatele. Cizí uživatel video nevidí a nenajde **[fakt: test]**.
 
-### 7. Vyhledávání: fulltext teď, hybrid později
+### 7. Vyhledávání: hybrid fulltext + embeddingy
+
+Aktuální stav (nahrazuje původní plán níže): embeddingy segmentů (`segment_embeddings`, pgvector v PGlite, HNSW, kosinová vzdálenost, 768 rozměrů, `RETRIEVAL_DOCUMENT` / `RETRIEVAL_QUERY`) se počítají na pozadí z textu „název videa + téma + poznatek + obraz“ (platné hodnoty včetně opravy; změna textu → `content_hash` → přepočet). Dotaz jde paralelně do fulltextu i do vektorového hledání a výsledky se sloučí přes Reciprocal Rank Fusion (k = 60); čistě významové výsledky pod podobností 0,45 se zahodí. Podobná videa = průměr embeddingů segmentů videa → nejbližší segmenty jiných videí → nejlepší segment na video. Práh 0,45 je odhad; doladit na skutečných datech.
+
+Původní plán:
 Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá jako prefix a váhy jsou topic > insight > obraz a název. Vstup se před sestavením `tsquery` zredukuje na písmena a číslice.
 **[omezení]** Nenajde synonyma, jiný jazyk ani parafrázi („síla prstů“ ≠ „finger strength“). To je hlavní mezera vůči cíli AI Memory.
 **[doporučení]** Další krok: `pgvector`, embedding pro každý segment (topic + insight + obraz), hybridní řazení (RRF z FTS a vektorů) a teprve potom grounded odpověď z nalezených segmentů.

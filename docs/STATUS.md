@@ -31,6 +31,8 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 | Připojení účtu Google: PKCE, šifrované tokeny, export → import → automatická analýza jen videí zhlédnutých po připojení, denní limit, navazující export, jednorázový přístup, odvolaný přístup, omezení počtu exportů, odpojení | integrační testy proti napodobenině Google |
 | UI panel „Účet YouTube“ a přesměrování na souhlas Google (`302` se správným rozsahem a PKCE) | ruční kontrola v kontejneru |
 | Živá analýza: rozšíření v Chromiu na napodobené stránce YouTube → po prahu hlášení → analýza (napodobenina Gemini) → popup „Analýza hotová · 8 segmentů“; limit, duplicity, odmítnutí cizího obsahu | Playwright s načteným rozšířením + integrační testy |
+| Hledání podle významu: embeddingy se doplní samy po analýze i opravě, hybridní řazení, štítek „podobný význam“, podobná videa, záloha na fulltext; tvar požadavku Gemini embeddings | integrační testy (falešný embedder) + Playwright proti napodobenině |
+| Zámek databáze: druhý proces se odmítne se srozumitelnou hláškou, zámek se po ukončení uvolní, opuštěný se převezme | test + ruční kontrola |
 
 ## Zbývá ověřit
 
@@ -46,7 +48,8 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 6. **Fakturované částky** vs. přepočet z ceníku.
 7. **Batch API:** pilot na více videích, než se zapne.
 8. **Rozšíření na skutečném YouTube.** Selektory názvu a kanálu (`ytd-watch-metadata`) a třída reklamy `ad-showing` se mohou měnit; při chybě se použije název z titulku stránky. Ověřit i Safari (vyžaduje převod přes Xcode).
-9. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
+9. **Embeddingy se skutečným klíčem:** název modelu (`npm run embeddings -- --check`), kvalita hledání česky a práh podobnosti 0,45.
+10. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
 
 ## Mimo rozsah tohoto kroku (vědomě)
 

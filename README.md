@@ -40,13 +40,33 @@ Vývoj klienta s hot reloadem: nech běžet server a v `web/` spusť `npm start`
 
 V aplikaci: Knihovna → „Import historie z Google Takeout“ → vyber soubor. Postup, jak export získat, je přímo v aplikaci. Aplikace přečte výchozí HTML export (`historie-sledování.html`) i JSON.
 
-Z příkazové řádky (server přitom nesmí běžet, PGlite pracuje s daty jen v jednom procesu):
+Z příkazové řádky (server přitom nesmí běžet; pokud běží, příkaz se odmítne spustit):
 
 ```bash
 cd server && npm run import-history -- "/cesta/historie-sledování.html"
 ```
 
 Opakovaný import stejného souboru nic nezdvojí.
+
+## Hledání podle významu a podobná videa
+
+Hledání kombinuje přesná slova (fulltext) s významem (embeddingy segmentů přes Gemini, model `EMBEDDING_MODEL`, výchozí `gemini-embedding-001`, stejný `GEMINI_API_KEY`). Dá se tedy ptát vlastními slovy („jak si odpočinout mezi tréninky“) a najde se i segment, který ta slova neobsahuje. Výsledky jen podle významu mají štítek „podobný význam“. Detail videa ukazuje **Podobná videa z knihovny**.
+
+Embeddingy se počítají samy po startu serveru (stávající analýzy), po každé nové analýze a po opravě segmentu. Cena je zanedbatelná (řádově setiny centu za video). Ověření modelu a ruční doplnění (server nesmí běžet):
+
+```bash
+cd server && npm run embeddings -- --check
+```
+
+```bash
+cd server && npm run embeddings
+```
+
+Když embeddingy nejsou k dispozici, hledání tiše použije jen fulltext.
+
+## Jeden proces nad databází
+
+PGlite smí data otevřít jen jeden proces. Server i příkazy (`import-history`, `import-result`, `embeddings`) proto drží zámek `data/pglite.lock`; druhý proces se odmítne spustit s vysvětlením. Zámek po spadlém procesu se převezme automaticky.
 
 ## Živá analýza při sledování (rozšíření prohlížeče)
 

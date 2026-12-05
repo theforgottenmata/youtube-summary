@@ -9,7 +9,7 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { loadConfig } from '../config.ts';
-import { openDatabase } from '../db/database.ts';
+import { openDatabaseOrExit } from '../db/database.ts';
 import { Repository } from '../db/repository.ts';
 import { parseTakeoutText, TakeoutFormatError } from '../history/takeout.ts';
 
@@ -31,7 +31,7 @@ try {
 }
 
 const config = loadConfig();
-const db = await openDatabase(config.dataDir);
+const db = await openDatabaseOrExit(config.dataDir);
 const result = await new Repository(db).importWatchHistory(config.userId, basename(file), parsed);
 await db.close();
 

@@ -19,6 +19,8 @@ export interface Config {
   tokenKeyFile: string;
   /** Max. automatických analýz nově zhlédnutých videí za 24 h; 0 = vypnuto. */
   autoAnalyzeDailyLimit: number;
+  /** Model pro embeddingy (hledání podle významu); `off` = vypnuto. */
+  embeddingModel: string | null;
   /** Jak často plánovač kontroluje export (ms). */
   syncIntervalMs: number;
 }
@@ -43,6 +45,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       env['GOOGLE_REDIRECT_URI']?.trim() || `http://127.0.0.1:${Number(env['PORT'] ?? 3000)}/api/google/callback`,
     tokenEncryptionKey: env['TOKEN_ENCRYPTION_KEY']?.trim() || null,
     tokenKeyFile: env['TOKEN_KEY_FILE'] ?? `${serverRoot}data/token.key`,
+    embeddingModel: embeddingModel(env['EMBEDDING_MODEL']),
     autoAnalyzeDailyLimit: nonNegativeInt(env['AUTO_ANALYZE_DAILY_LIMIT'], 5),
     syncIntervalMs: nonNegativeInt(env['SYNC_INTERVAL_MINUTES'], 10) * 60_000 || 10 * 60_000,
   };
@@ -51,4 +54,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 function nonNegativeInt(value: string | undefined, fallback: number): number {
   const n = value === undefined || value.trim() === '' ? NaN : Number(value);
   return Number.isInteger(n) && n >= 0 ? n : fallback;
+}
+
+function embeddingModel(value: string | undefined): string | null {
+  const model = value?.trim() || 'gemini-embedding-001';
+  return model === 'off' ? null : model;
 }

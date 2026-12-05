@@ -172,6 +172,25 @@ export interface SearchRow {
   rank: number;
 }
 
+export interface EmbeddingCandidate {
+  segment_id: string;
+  content: string;
+  content_hash: string;
+}
+
+export interface SimilarVideoRow {
+  video_id: string;
+  youtube_id: string;
+  title: string | null;
+  channel_name: string | null;
+  thumbnail_url: string | null;
+  similarity: number;
+  /** Nejpodobnější segment cizího videa (pro odkaz s časem). */
+  segment_id: string;
+  start_s: number;
+  topic: string;
+}
+
 export interface RunOutcome {
   modelVersion: string | null;
   responseShape: string | null;
@@ -774,6 +793,114 @@ export class Repository {
         order by rank desc, docs.youtube_id, docs.start_s
         limit $3`,
       [userId, tsquery, limit],
+    );
+    return rows;
+  }
+
+  // --- embeddingy ----------------------------------------------------------------
+
+  /**
+   * Platné segmenty (aktuální analýza videa), které embedding nemají, nebo ho mají z jiného
+   * modelu či z jiného textu (oprava segmentu, doplněný název videa).
+   */
+  async listSegmentsNeedingEmbedding(model: string, limit: number): Promise<EmbeddingCandidate[]> {
+    const { rows } = await this.db.query<EmbeddingCandidate>(
+      `with docs as (
+         select se.id as segment_id,
+                concat_ws(E'\n', 'Video: ' || v.title, 'Téma: ' || se.topic, se.insight, 'Obraz: ' || se.visual_evidence) as content
+           from segments_effective se
+           join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
+       )
+       select d.segment_id, d.content, md5(d.content) as content_hash
+         from docs d
+         left join segment_embeddings e on e.segment_id = d.segment_id
+        where e.segment_id is null or e.model <> $1 or e.content_hash <> md5(d.content)
+        limit $2`,
+      [model, limit],
+    );
+    return rows;
+  }
+
+  async saveEmbeddings(model: string, items: Array<{ segmentId: string; contentHash: string; embedding: number[] }>): Promise<void> {
+    if (items.length === 0) return;
+    await this.db.query(
+      `insert into segment_embeddings (segment_id, model, content_hash, embedding)
+       select x.segment_id, $1, x.content_hash, x.embedding::vector
+         from jsonb_to_recordset($2::jsonb) as x(segment_id uuid, content_hash text, embedding text)
+       on conflict (segment_id) do update set
+         model = excluded.model, content_hash = excluded.content_hash,
+         embedding = excluded.embedding, created_at = now()`,
+      [
+        model,
+        JSON.stringify(
+          items.map((i) => ({ segment_id: i.segmentId, content_hash: i.contentHash, embedding: `[${i.embedding.join(',')}]` })),
+        ),
+      ],
+    );
+  }
+
+  async embeddingStats(model: string): Promise<{ embedded: number; total: number }> {
+    const { rows } = await this.db.query<{ embedded: number; total: number }>(
+      `select count(e.segment_id) filter (where e.model = $1)::int as embedded, count(*)::int as total
+         from segments_effective se
+         join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
+         left join segment_embeddings e on e.segment_id = se.id`,
+      [model],
+    );
+    return rows[0] ?? { embedded: 0, total: 0 };
+  }
+
+  /** Segmenty z knihovny uživatele seřazené podle kosinové podobnosti s dotazem. */
+  async semanticSearch(userId: string, embedding: number[], model: string, limit: number): Promise<SearchRow[]> {
+    const { rows } = await this.db.query<SearchRow>(
+      `select se.id as segment_id, se.video_id, v.youtube_id, v.title, v.channel_name, v.thumbnail_url,
+              se.start_s, se.end_s, se.topic, se.insight, se.visual_evidence, se.corrected,
+              1 - (e.embedding <=> $2::vector) as rank
+         from segment_embeddings e
+         join segments_effective se on se.id = e.segment_id
+         join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
+         join library_items li on li.video_id = v.id and li.user_id = $1
+        where e.model = $3
+        order by e.embedding <=> $2::vector
+        limit $4`,
+      [userId, `[${embedding.join(',')}]`, model, limit],
+    );
+    return rows;
+  }
+
+  /**
+   * Videa z knihovny podobná danému videu: průměr embeddingů jeho segmentů → nejbližší
+   * segmenty jiných videí → po videích (nejlepší segment každého).
+   */
+  async similarVideos(userId: string, videoId: string, model: string, limit: number): Promise<SimilarVideoRow[]> {
+    const { rows } = await this.db.query<SimilarVideoRow>(
+      `with center as (
+         select avg(e.embedding) as c
+           from segment_embeddings e
+           join segments_effective se on se.id = e.segment_id
+           join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
+          where se.video_id = $2 and e.model = $3
+       ),
+       nearest as (
+         select se.video_id, se.id as segment_id, se.start_s, se.topic,
+                1 - (e.embedding <=> (select c from center)) as similarity
+           from segment_embeddings e
+           join segments_effective se on se.id = e.segment_id
+           join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
+           join library_items li on li.video_id = v.id and li.user_id = $1
+          where e.model = $3 and se.video_id <> $2 and (select c from center) is not null
+          order by e.embedding <=> (select c from center)
+          limit 300
+       ),
+       best as (
+         select distinct on (video_id) * from nearest order by video_id, similarity desc
+       )
+       select b.video_id, v.youtube_id, v.title, v.channel_name, v.thumbnail_url, b.similarity,
+              b.segment_id, b.start_s, b.topic
+         from best b join videos v on v.id = b.video_id
+        order by b.similarity desc
+        limit $4`,
+      [userId, videoId, model, limit],
     );
     return rows;
   }

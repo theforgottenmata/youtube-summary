@@ -11,11 +11,11 @@ import type { SearchResponse } from '../core/api.types';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1>Hledat</h1>
-    <p class="muted lead">Fulltext v tématech, poznatcích a popisu obrazu všech segmentů v knihovně. Diakritiku psát nemusíš.</p>
+    <p class="muted lead">Hledá v tématech, poznatcích a popisu obrazu všech analyzovaných videí: podle slov i podle významu, takže se můžeš ptát vlastními slovy. Diakritiku psát nemusíš.</p>
 
     <form class="search" role="search" (ngSubmit)="submit()">
       <label for="q" class="sr-only">Hledaný výraz</label>
-      <input id="q" name="q" type="search" placeholder="např. síla prstů hangboard" autofocus [(ngModel)]="query" />
+      <input id="q" name="q" type="search" placeholder="např. jak posílit prsty" autofocus [(ngModel)]="query" />
       <button class="btn btn-primary" type="submit" [disabled]="!query().trim() || loading()">Hledat</button>
     </form>
 
@@ -25,7 +25,9 @@ import type { SearchResponse } from '../core/api.types';
 
     @if (response(); as r) {
       @if (r.results.length === 0) {
-        <p class="notice">Nic nenalezeno pro „{{ r.query }}“. Hledá se jen ve slovech, která v segmentech skutečně jsou; zkus jiný nebo kratší výraz.</p>
+        <p class="notice">Nic nenalezeno pro „{{ r.query }}“.
+          @if (r.semantic === false) { Hledání podle významu teď není dostupné (chybí klíč nebo embeddingy), hledá se jen podle slov. }
+          Zkus jiný výraz.</p>
       } @else {
         <p class="muted small">{{ r.results.length }} {{ r.results.length === 1 ? 'výsledek' : 'výsledků' }}</p>
         <ul class="results">
@@ -39,6 +41,7 @@ import type { SearchResponse } from '../core/api.types';
                 <a class="time mono" [href]="hit.url" target="_blank" rel="noopener noreferrer">▶ {{ time(hit.startS) }}–{{ time(hit.endS) }}</a>
                 <span class="topic">{{ hit.topic }}</span>
                 @if (hit.corrected) { <span class="tag">opraveno</span> }
+                @if (hit.match === 'meaning') { <span class="tag meaning" title="Neobsahuje hledaná slova, ale význam je podobný">podobný význam</span> }
               </div>
               <p>{{ hit.insight }}</p>
             </li>
@@ -58,6 +61,7 @@ import type { SearchResponse } from '../core/api.types';
     .time { text-decoration: none; padding: 0.125rem 0.375rem; border-radius: 4px; background: var(--surface-2); color: var(--fg); }
     .time:hover { color: var(--accent); }
     .topic { font-weight: 600; }
+    .tag.meaning { color: var(--muted); }
     .tag { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--warn); }
     p { margin: 0.375rem 0 0; }
   `,

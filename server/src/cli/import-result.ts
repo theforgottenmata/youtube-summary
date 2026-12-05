@@ -10,7 +10,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.ts';
-import { openDatabase } from '../db/database.ts';
+import { openDatabaseOrExit } from '../db/database.ts';
 import { Repository } from '../db/repository.ts';
 import type { VideoAnalyzer } from '../gemini/client.ts';
 import { ImportService } from '../import/import-service.ts';
@@ -49,7 +49,7 @@ const analyzer: VideoAnalyzer = {
 };
 
 const config = loadConfig();
-const db = await openDatabase(config.dataDir);
+const db = await openDatabaseOrExit(config.dataDir);
 const repository = new Repository(db);
 const service = new ImportService({
   repository,

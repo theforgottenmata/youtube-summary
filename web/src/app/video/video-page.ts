@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
 import { formatDuration, formatNumber, formatTime, hideImage } from '../core/format';
-import type { Segment, SegmentCorrection, VideoDetail } from '../core/api.types';
+import type { Segment, SegmentCorrection, SimilarVideo, VideoDetail } from '../core/api.types';
 
 const POLL_MS = 2000;
 
@@ -138,6 +138,24 @@ interface Draft {
         <p class="muted small disclaimer">Segmenty vytvořil model z videa. Časy a popisy obrazu nejsou ověřené přehráním; před citací si pasáž pusť.</p>
       }
 
+      @if (similar().length > 0) {
+        <section class="similar" aria-labelledby="similar-title">
+          <h2 id="similar-title">Podobná videa z knihovny</h2>
+          <ul>
+            @for (v of similar(); track v.videoId) {
+              <li>
+                <a [routerLink]="['/videos', v.videoId]" class="sim-title">{{ v.title ?? v.youtubeId }}</a>
+                <div class="small muted">
+                  @if (v.channelName) { {{ v.channelName }} · }
+                  <a [href]="v.segment.url" target="_blank" rel="noopener noreferrer" class="mono">▶ {{ time(v.segment.startS) }}</a>
+                  {{ v.segment.topic }}
+                </div>
+              </li>
+            }
+          </ul>
+        </section>
+      }
+
       @if (d.watches.length > 0) {
         <details class="history">
           <summary class="small">Zhlédnuto {{ d.watches.length }}× · naposledy {{ d.watches[0]!.watchedAt | date: 'd. M. y H:mm' }}</summary>
@@ -168,6 +186,11 @@ interface Draft {
     }
   `,
   styles: `
+    .similar { margin: 2rem 0 1rem; }
+    .similar h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+    .similar ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.625rem; }
+    .sim-title { font-weight: 600; text-decoration: none; color: var(--fg); }
+    .sim-title:hover { color: var(--accent); }
     .back { display: inline-block; margin-bottom: 1rem; color: var(--muted); text-decoration: none; }
     .back:hover { color: var(--fg); }
     .head { display: flex; gap: 1rem; align-items: flex-start; margin-bottom: 1.25rem; }
@@ -216,6 +239,7 @@ export class VideoPage {
   readonly id = input.required<string>();
 
   protected readonly detail = signal<VideoDetail | null>(null);
+  protected readonly similar = signal<SimilarVideo[]>([]);
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly editing = signal<string | null>(null);
@@ -242,6 +266,7 @@ export class VideoPage {
     effect(() => {
       const id = this.id();
       this.detail.set(null);
+      this.similar.set([]);
       void this.load(id);
     });
   }
@@ -255,9 +280,25 @@ export class VideoPage {
       const status = detail.runs[0]?.status;
       if ((status === 'queued' || status === 'running') && !this.#destroyed) {
         this.#timer = setTimeout(() => void this.load(id), POLL_MS);
+      } else if (detail.segments.length > 0) {
+        void this.#loadSimilar(id);
       }
     } catch (error) {
       this.error.set(errorMessage(error));
+    }
+  }
+
+  /** Podobná videa (embeddingy). Hned po analýze se embeddingy teprve počítají → jeden pozdější pokus. */
+  async #loadSimilar(id: string, retry = true): Promise<void> {
+    try {
+      const res = await this.#api.similar(id);
+      if (this.id() !== id) return;
+      this.similar.set(res.items);
+      if (res.enabled && res.items.length === 0 && retry && !this.#destroyed) {
+        setTimeout(() => void this.#loadSimilar(id, false), 8000);
+      }
+    } catch {
+      // Doplňková sekce; detail funguje i bez ní.
     }
   }
 

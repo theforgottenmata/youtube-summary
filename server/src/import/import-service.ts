@@ -31,6 +31,8 @@ export interface ImportServiceOptions {
   rules?: SegmentRules;
   now?: () => number;
   log?: (message: string, details?: Record<string, unknown>) => void;
+  /** Po uložení analýzy nebo opravě segmentu (např. přepočet embeddingů). */
+  onSegmentsChanged?: () => void;
 }
 
 const CorrectionSchema = z
@@ -55,6 +57,7 @@ export class ImportService {
   readonly #now: () => number;
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
   readonly #pending = new Set<Promise<void>>();
+  readonly #onSegmentsChanged: () => void;
 
   constructor(options: ImportServiceOptions) {
     this.#repo = options.repository;
@@ -63,6 +66,7 @@ export class ImportService {
     this.#rules = options.rules ?? DEFAULT_SEGMENT_RULES;
     this.#now = options.now ?? Date.now;
     this.#log = options.log ?? (() => {});
+    this.#onSegmentsChanged = options.onSegmentsChanged ?? (() => {});
   }
 
   get analyzerConfigured(): boolean {
@@ -150,6 +154,7 @@ export class ImportService {
     }
 
     await this.#repo.upsertCorrection(segmentId, correction);
+    this.#onSegmentsChanged();
     const updated = await this.#repo.findEffectiveSegment(segmentId);
     if (!updated) throw new ImportError('NOT_FOUND', 'Segment neexistuje.', 404);
     return updated;
@@ -160,6 +165,7 @@ export class ImportService {
     if (!segment) throw new ImportError('NOT_FOUND', 'Segment neexistuje.', 404);
     await this.#requireVideoInLibrary(userId, segment.video_id);
     await this.#repo.deleteCorrection(segmentId);
+    this.#onSegmentsChanged();
     const reverted = await this.#repo.findEffectiveSegment(segmentId);
     if (!reverted) throw new ImportError('NOT_FOUND', 'Segment neexistuje.', 404);
     return reverted;
@@ -268,6 +274,7 @@ export class ImportService {
     }
 
     await this.#repo.completeRunSuccess(run.id, outcome, validation.segments);
+    this.#onSegmentsChanged();
     this.#log('Analýza uložena', {
       runId: run.id,
       segments: validation.segments.length,

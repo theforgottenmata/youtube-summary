@@ -130,12 +130,30 @@ export interface SearchResult extends SegmentValues {
   corrected: boolean;
   url: string;
   rank: number;
+  /** text = přesná slova, meaning = podobný význam, both = obojí. */
+  match?: 'text' | 'meaning' | 'both';
 }
 
 export interface SearchResponse {
   query: string;
   terms: string[];
+  semantic?: boolean;
   results: SearchResult[];
+}
+
+export interface SimilarVideo {
+  videoId: string;
+  youtubeId: string;
+  title: string | null;
+  channelName: string | null;
+  thumbnailUrl: string;
+  similarity: number;
+  segment: { id: string; startS: number; topic: string; url: string };
+}
+
+export interface SimilarResponse {
+  enabled: boolean;
+  items: SimilarVideo[];
 }
 
 export interface ApiConfig {

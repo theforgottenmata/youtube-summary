@@ -1,5 +1,5 @@
 import { loadConfig } from './config.ts';
-import { openDatabase } from './db/database.ts';
+import { openDatabaseOrExit } from './db/database.ts';
 import { Repository } from './db/repository.ts';
 import { GeminiClient } from './gemini/client.ts';
 import { createApp } from './http/app.ts';
@@ -10,9 +10,12 @@ import { PortabilityClient } from './google/portability.ts';
 import { TokenCipher } from './google/token-crypto.ts';
 import { GoogleSyncService } from './sync/google-sync.ts';
 import { LiveWatchService } from './live/live-watch.ts';
+import { GeminiEmbedder } from './gemini/embeddings.ts';
+import { EmbeddingIndexer } from './search/embedding-indexer.ts';
+import { SearchService } from './search/search-service.ts';
 
 const config = loadConfig();
-const db = await openDatabase(config.dataDir);
+const db = await openDatabaseOrExit(config.dataDir);
 const repository = new Repository(db);
 
 const interrupted = await repository.failInterruptedRuns();
@@ -27,7 +30,24 @@ const analyzer = config.geminiApiKey
   : null;
 if (!analyzer) console.warn('GEMINI_API_KEY není nastaven: knihovna a vyhledávání fungují, nový import ne.');
 
+const embedder =
+  config.geminiApiKey && config.embeddingModel
+    ? new GeminiEmbedder({
+        apiKey: config.geminiApiKey,
+        model: config.embeddingModel,
+        ...(config.geminiBaseUrl ? { baseUrl: config.geminiBaseUrl } : {}),
+      })
+    : null;
+const indexer = embedder
+  ? new EmbeddingIndexer({
+      repository,
+      embedder,
+      log: (message, details) => console.log(`[hledání] ${message}`, details ? JSON.stringify(details) : ''),
+    })
+  : null;
+
 const service = new ImportService({
+  onSegmentsChanged: () => indexer?.schedule(),
   repository,
   analyzer,
   metadata: new OEmbedMetadataFetcher(),
@@ -56,11 +76,20 @@ const server = createApp({
   service,
   repository,
   sync,
+  search: new SearchService({ repository, embedder }),
   live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit }),
   userId: config.userId,
   model: analyzer?.model ?? null,
   staticDir: config.staticDir,
 });
+
+// Embeddingy: doplnit stávající analýzy po startu a pak pravidelně (po chybě další pokus).
+let indexTimer: NodeJS.Timeout | null = null;
+if (indexer) {
+  indexer.schedule();
+  indexTimer = setInterval(() => indexer.schedule(), 10 * 60_000);
+  indexTimer.unref();
+}
 
 // Plánovač: kontrola exportu a automatická analýza nových videí. Neběží souběžně sám se sebou.
 let syncTimer: NodeJS.Timeout | null = null;
@@ -83,6 +112,7 @@ server.listen(config.port, config.host, () => {
 // Rozběhnuté analýzy se nečekají (mohou trvat minuty); po startu se označí jako INTERRUPTED.
 async function shutdown(): Promise<void> {
   if (syncTimer) clearInterval(syncTimer);
+  if (indexTimer) clearInterval(indexTimer);
   server.close();
   await db.close();
   process.exit(0);
