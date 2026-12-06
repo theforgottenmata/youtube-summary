@@ -1,5 +1,6 @@
 import type { PGlite, Transaction } from '@electric-sql/pglite';
 import type { Segment, ValidationIssue } from '../domain/segments.ts';
+import type { Note } from '../domain/note.ts';
 import type { UsageMetadata } from '../gemini/response.ts';
 import type { TakeoutParseResult } from '../history/takeout.ts';
 
@@ -189,6 +190,35 @@ export interface SimilarVideoRow {
   segment_id: string;
   start_s: number;
   topic: string;
+}
+
+export interface NoteRow extends Note {
+  source: 'analysis' | 'segments';
+  model: string;
+  created_at: Date;
+}
+
+export interface AskSource {
+  n: number;
+  segmentId: string;
+  videoId: string;
+  youtubeId: string;
+  title: string | null;
+  channelName: string | null;
+  startS: number;
+  endS: number;
+  topic: string;
+}
+
+export interface AskRow {
+  id: string;
+  question: string;
+  answer: string;
+  coverage: 'full' | 'partial' | 'none';
+  disagreements: string[];
+  sources: AskSource[];
+  model: string | null;
+  created_at: Date;
 }
 
 export interface RunOutcome {
@@ -478,13 +508,17 @@ export class Repository {
     return rows[0] ?? null;
   }
 
-  /** Úspěšná analýza se stejným modelem a verzí zadání → není důvod ji opakovat. */
-  async findReusableRun(videoId: string, model: string, promptVersion: string): Promise<RunRow | null> {
+  /**
+   * Úspěšná analýza stejným modelem → není důvod platit znovu. Starší verze zadání se také
+   * použije (např. segments-v1 bez zápisku): zápisek se k ní dopočítá ze segmentů.
+   * `_promptVersion` zůstává v podpisu kvůli případnému budoucímu vynucení nové verze.
+   */
+  async findReusableRun(videoId: string, model: string, _promptVersion?: string): Promise<RunRow | null> {
     const { rows } = await this.db.query<RunRow>(
       `select ${RUN_COLUMNS} from analysis_runs
-        where video_id = $1 and status = 'succeeded' and model = $2 and prompt_version = $3
+        where video_id = $1 and status = 'succeeded' and model = $2
         order by created_at desc limit 1`,
-      [videoId, model, promptVersion],
+      [videoId, model],
     );
     return rows[0] ?? null;
   }
@@ -901,6 +935,84 @@ export class Repository {
         order by b.similarity desc
         limit $4`,
       [userId, videoId, model, limit],
+    );
+    return rows;
+  }
+
+  // --- zápisky ---------------------------------------------------------------------
+
+  async saveNote(
+    runId: string,
+    note: Note,
+    meta: { source: 'analysis' | 'segments'; model: string; promptVersion: string; usage?: unknown },
+  ): Promise<void> {
+    await this.db.query(
+      `insert into video_notes (analysis_run_id, video_id, source, summary, takeaways, actions, facts, terms, model, prompt_version, usage_metadata)
+       select r.id, r.video_id, $2, $3, $4, $5, $6, $7, $8, $9, $10 from analysis_runs r where r.id = $1
+       on conflict (analysis_run_id) do nothing`,
+      [
+        runId,
+        meta.source,
+        note.summary,
+        JSON.stringify(note.takeaways),
+        JSON.stringify(note.actions),
+        JSON.stringify(note.facts),
+        JSON.stringify(note.terms),
+        meta.model,
+        meta.promptVersion,
+        meta.usage === undefined ? null : JSON.stringify(meta.usage),
+      ],
+    );
+  }
+
+  async findNoteForRun(runId: string): Promise<NoteRow | null> {
+    const { rows } = await this.db.query<NoteRow>(
+      `select summary, takeaways, actions, facts, terms, source, model, created_at from video_notes where analysis_run_id = $1`,
+      [runId],
+    );
+    return rows[0] ?? null;
+  }
+
+  /** Aktuální analýzy bez zápisku (k dopočtu ze segmentů). */
+  async listRunsWithoutNote(limit: number): Promise<Array<{ run_id: string; video_id: string; title: string | null }>> {
+    const { rows } = await this.db.query<{ run_id: string; video_id: string; title: string | null }>(
+      `select v.current_analysis_run_id as run_id, v.id as video_id, v.title
+         from videos v
+        where v.current_analysis_run_id is not null
+          and not exists (select 1 from video_notes n where n.analysis_run_id = v.current_analysis_run_id)
+        order by v.created_at desc
+        limit $1`,
+      [limit],
+    );
+    return rows;
+  }
+
+  // --- otázky nad knihovnou ----------------------------------------------------------
+
+  async saveAsk(userId: string, ask: Omit<AskRow, 'id' | 'created_at'>): Promise<AskRow> {
+    const { rows } = await this.db.query<AskRow>(
+      `insert into asks (user_id, question, answer, coverage, disagreements, sources, model, usage_metadata)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
+       returning id, question, answer, coverage, disagreements, sources, model, created_at`,
+      [
+        userId,
+        ask.question,
+        ask.answer,
+        ask.coverage,
+        JSON.stringify(ask.disagreements),
+        JSON.stringify(ask.sources),
+        ask.model,
+        null,
+      ],
+    );
+    return rows[0]!;
+  }
+
+  async listAsks(userId: string, limit: number): Promise<AskRow[]> {
+    const { rows } = await this.db.query<AskRow>(
+      `select id, question, answer, coverage, disagreements, sources, model, created_at
+         from asks where user_id = $1 order by created_at desc limit $2`,
+      [userId, limit],
     );
     return rows;
   }

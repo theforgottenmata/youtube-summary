@@ -112,6 +112,24 @@ export interface VideoDetail {
   runs: AnalysisRun[];
   segments: Segment[];
   watches: WatchEvent[];
+  note: VideoNote | null;
+}
+
+export interface NoteItem {
+  text: string;
+  startS: number | null;
+  url: string | null;
+}
+
+/** Stručný zápisek k videu (jen v aplikaci). */
+export interface VideoNote {
+  summary: string;
+  takeaways: NoteItem[];
+  actions: NoteItem[];
+  facts: NoteItem[];
+  terms: Array<{ term: string; explanation: string }>;
+  source: 'analysis' | 'segments';
+  createdAt: string;
 }
 
 export interface ImportResponse {
@@ -231,4 +249,27 @@ export interface DiscoverState {
   titleEmbeddings: { embedded: number; total: number } | null;
   profile: { createdAt: string; videosUsed: number; labeledBy: string; windowDays: number | null } | null;
   topics: DiscoverTopic[];
+}
+
+export interface AskSource {
+  n: number;
+  segmentId: string;
+  videoId: string;
+  youtubeId: string;
+  title: string | null;
+  channelName: string | null;
+  startS: number;
+  endS: number;
+  topic: string;
+  url: string;
+}
+
+export interface Ask {
+  id: string;
+  question: string;
+  answer: string;
+  coverage: 'full' | 'partial' | 'none';
+  disagreements: string[];
+  sources: AskSource[];
+  createdAt: string;
 }

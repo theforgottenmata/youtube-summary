@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type {
+  Ask,
   ApiConfig,
   ImportResponse,
   DiscoverState,
@@ -100,6 +101,14 @@ export class ApiService {
 
   analyzeRecommendation(id: string): Promise<ImportResponse> {
     return firstValueFrom(this.#http.post<ImportResponse>(`/api/discover/recommendations/${encodeURIComponent(id)}/analyze`, {}));
+  }
+
+  ask(question: string): Promise<{ ask: Ask }> {
+    return firstValueFrom(this.#http.post<{ ask: Ask }>('/api/ask', { question }));
+  }
+
+  asks(): Promise<{ configured: boolean; items: Ask[] }> {
+    return firstValueFrom(this.#http.get<{ configured: boolean; items: Ask[] }>('/api/ask'));
   }
 
   search(q: string): Promise<SearchResponse> {

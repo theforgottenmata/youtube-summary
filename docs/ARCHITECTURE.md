@@ -73,6 +73,12 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
 - Jednorázový přístup (`ACCESS_TYPE_ONE_TIME`): historie se načte jednou, pak `needs_reconnect` s výzvou zvolit 30/180 dní.
 - API: tvar volání ověřený z discovery dokumentu (revize 20261204), ne proti skutečnému účtu.
 
+## Zápisky a otázky
+
+- Zápisek je součást strukturovaného výstupu analýzy (`PROMPT_VERSION = segments-v2`, pole `note`); ukládá se do `video_notes` (1:1 k běhu analýzy). Neplatný zápisek analýzu neshodí, jen se neuloží.
+- Starší běhy (v1) se znovu nepouštějí: znovupoužití běhu ignoruje verzi zadání. `NotesService` dopočítá zápisek z uložených (i opravených) segmentů textovým voláním (`note-from-segments-v1`).
+- `POST /api/ask`: `SearchService` (hybridní) → max. 12 segmentů jako číslované zdroje → `generateContent` se schématem `{answer, coverage, disagreements}`. Zdroje jsou v zadání označené jako data, ne pokyny; citace mimo rozsah se odstraní. Bez zdrojů se model nevolá. Uloženo v `asks` (`GET /api/ask` = historie).
+
 ## Objevuj (profil zájmů a doporučení)
 
 ```

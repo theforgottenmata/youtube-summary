@@ -64,6 +64,12 @@ cd server && npm run embeddings
 
 Když embeddingy nejsou k dispozici, hledání tiše použije jen fulltext.
 
+## Zápisky a otázky nad knihovnou
+
+Každá analýza teď vrací i **zápisek**: shrnutí jednou větou, 3–5 hlavních myšlenek, co si vyzkoušet (konkrétně, s čísly), fakta a pojmy, vždy s odkazem na čas ve videu. Je na stránce videa nad segmenty a zůstává jen v aplikaci. Ke starším analýzám se zápisek po startu serveru jednou dopočítá z uložených segmentů (levné textové volání, video se znovu neposílá).
+
+Na stránce **Hledat a ptát se** napiš otázku a dej **Zeptat se**: server najde nejbližší pasáže ze všech analyzovaných videí a model z nich složí odpověď s odkazy [n] na konkrétní místa ve videích. Ukáže i, kde se videa neshodnou, a řekne, když knihovna na otázku neodpovídá. Odpověď vychází jen z tvých videí; poslední otázky zůstávají uložené.
+
 ## Objevuj: témata a doporučení nových videí
 
 Stránka **Objevuj** sestaví z toho, co sleduješ teď (posledních 30 dní, `DISCOVER_WINDOW_DAYS`; při málo videích 90 dní, pak celá historie), tvoje témata zájmu (embeddingy názvů všech zhlédnutých videí → shluky → pojmenování přes Gemini) a ukáže, kolik sledování které téma tvoří a jestli je teď aktuální. Ke každému tématu najde přes YouTube Data API nová videa, která jsi ještě neviděl, seřadí je podle shody s tématem a ukáže, kterému zhlédnutému videu se podobají. Analyzuje se jen to, na co klikneš (**Analyzovat**); **Nezajímá mě** video skryje natrvalo. Obnovuje se samo, když přibydou zhlédnutí (nejdřív po 6 hodinách, tedy max. ~4× denně), jinak jednou denně.

@@ -17,6 +17,8 @@ import { SyncError, type GoogleSyncService } from '../sync/google-sync.ts';
 import type { LiveWatchService } from '../live/live-watch.ts';
 import { SearchService } from '../search/search-service.ts';
 import { DiscoverError, type DiscoverService } from '../discover/discover-service.ts';
+import { AskError, type AskService } from '../ask/ask-service.ts';
+import type { AskRow, NoteRow } from '../db/repository.ts';
 
 export interface AppOptions {
   service: ImportService;
@@ -27,6 +29,8 @@ export interface AppOptions {
   search?: SearchService | null;
   /** Objevuj: profil zájmů a doporučení nových videí. */
   discover?: DiscoverService | null;
+  /** Otázky nad knihovnou. */
+  ask?: AskService | null;
   /** Po importu historie (např. dopočítat embeddingy názvů). */
   onHistoryImported?: () => void;
   /** Živé hlášení sledování z rozšíření prohlížeče. */
@@ -157,6 +161,32 @@ function segmentDto(youtubeId: string, s: EffectiveSegmentRow) {
           visualEvidence: s.model_visual_evidence,
         }
       : null,
+  };
+}
+
+function noteDto(youtubeId: string, note: NoteRow) {
+  const timed = (items: Array<{ text: string; start_s: number | null }>) =>
+    items.map((i) => ({ text: i.text, startS: i.start_s, url: i.start_s === null ? null : timestampUrl(youtubeId, i.start_s) }));
+  return {
+    summary: note.summary,
+    takeaways: timed(note.takeaways),
+    actions: timed(note.actions),
+    facts: timed(note.facts),
+    terms: note.terms,
+    source: note.source,
+    createdAt: note.created_at,
+  };
+}
+
+function askDto(row: AskRow) {
+  return {
+    id: row.id,
+    question: row.question,
+    answer: row.answer,
+    coverage: row.coverage,
+    disagreements: row.disagreements,
+    sources: row.sources.map((s) => ({ ...s, url: timestampUrl(s.youtubeId, s.startS) })),
+    createdAt: row.created_at,
   };
 }
 
@@ -443,6 +473,7 @@ export function createApp(options: AppOptions): Server {
         runs: detail.runs.map(runDto),
         segments: detail.segments.map((s) => segmentDto(detail.video.youtube_id, s)),
         watches: detail.watches.map((w) => ({ watchedAt: w.watched_at, product: w.product })),
+        note: detail.note ? noteDto(detail.video.youtube_id, detail.note) : null,
       });
     }
 
@@ -466,6 +497,16 @@ export function createApp(options: AppOptions): Server {
         const video = await repository.findVideo(segment.video_id);
         return send(res, 200, { segment: segmentDto(video!.youtube_id, segment) });
       }
+    }
+
+    if (path === '/api/ask') {
+      const ask = options.ask;
+      if (!ask) throw new HttpError(503, 'ASK_NOT_CONFIGURED', 'Odpovědi nejsou na serveru zapnuté.');
+      if (method === 'POST') {
+        const body = (await readJson(req)) as { question?: unknown } | null;
+        return send(res, 200, { ask: askDto(await ask.ask(userId, body?.question)) });
+      }
+      if (method === 'GET') return send(res, 200, { configured: ask.configured, items: (await ask.history(userId)).map(askDto) });
     }
 
     if (method === 'GET' && path === '/api/search') {
@@ -525,7 +566,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

@@ -17,6 +17,8 @@ import { DiscoverRepository } from './discover/discover-repository.ts';
 import { DiscoverService } from './discover/discover-service.ts';
 import { GeminiTopicLabeler } from './discover/labeler.ts';
 import { YouTubeClient } from './discover/youtube.ts';
+import { NotesService } from './notes/notes-service.ts';
+import { AskService } from './ask/ask-service.ts';
 
 const config = loadConfig();
 const db = await openDatabaseOrExit(config.dataDir);
@@ -54,8 +56,19 @@ const indexer = embedder
     })
   : null;
 
+const notes = analyzer instanceof GeminiClient
+  ? new NotesService({
+      repository,
+      client: analyzer,
+      log: (message, details) => console.log(`[zápisky] ${message}`, details ? JSON.stringify(details) : ''),
+    })
+  : null;
+
 const service = new ImportService({
-  onSegmentsChanged: () => indexer?.schedule(),
+  onSegmentsChanged: () => {
+    indexer?.schedule();
+    notes?.schedule();
+  },
   repository,
   analyzer,
   metadata: new OEmbedMetadataFetcher(),
@@ -96,13 +109,15 @@ const discover = new DiscoverService({
   log: (message, details) => console.log(`[objevuj] ${message}`, details ? JSON.stringify(details) : ''),
 });
 
+const search = new SearchService({ repository, embedder });
 const server = createApp({
   discover,
+  ask: new AskService({ repository, search, client: analyzer instanceof GeminiClient ? analyzer : null }),
   onHistoryImported: () => indexer?.schedule(),
   service,
   repository,
   sync,
-  search: new SearchService({ repository, embedder }),
+  search,
   live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit }),
   userId: config.userId,
   model: analyzer?.model ?? null,
@@ -111,6 +126,7 @@ const server = createApp({
 
 // Embeddingy: doplnit stávající analýzy po startu a pak pravidelně (po chybě další pokus).
 let indexTimer: NodeJS.Timeout | null = null;
+notes?.schedule(); // zápisky ke starším analýzám
 if (indexer) {
   indexer.schedule();
   // Po doplnění embeddingů jednou denně obnovit profil zájmů a doporučení.

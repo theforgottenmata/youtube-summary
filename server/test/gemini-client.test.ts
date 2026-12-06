@@ -25,7 +25,7 @@ test('posílá YouTube URL ve fileData a klíč jen v hlavičce', async () => {
   const body = JSON.parse(String(call.init.body));
   assert.equal(body.contents[0].parts[0].fileData.fileUri, 'https://www.youtube.com/watch?v=KoTG-0_smTE');
   assert.equal(body.generationConfig.responseMimeType, 'application/json');
-  assert.deepEqual(body.generationConfig.responseJsonSchema.required, ['segments']);
+  assert.deepEqual(body.generationConfig.responseJsonSchema.required, ['segments', 'note']);
 });
 
 test('chyba poskytovatele se převede na ProviderError bez klíče', async () => {

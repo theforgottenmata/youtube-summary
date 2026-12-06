@@ -90,6 +90,45 @@ interface Draft {
         </section>
       }
 
+      @if (d.note; as n) {
+        <section class="note" aria-labelledby="note-title">
+          <h2 id="note-title">Zápisek</h2>
+          <p class="note-summary">{{ n.summary }}</p>
+          <h3>Hlavní myšlenky</h3>
+          <ul>
+            @for (item of n.takeaways; track $index) {
+              <li>{{ item.text }} @if (item.url) { <a class="t mono" [href]="item.url" target="_blank" rel="noopener noreferrer">▶ {{ time(item.startS!) }}</a> }</li>
+            }
+          </ul>
+          @if (n.actions.length > 0) {
+            <h3>Vyzkoušej</h3>
+            <ul class="actions">
+              @for (item of n.actions; track $index) {
+                <li>{{ item.text }} @if (item.url) { <a class="t mono" [href]="item.url" target="_blank" rel="noopener noreferrer">▶ {{ time(item.startS!) }}</a> }</li>
+              }
+            </ul>
+          }
+          @if (n.facts.length > 0) {
+            <h3>Fakta a čísla</h3>
+            <ul>
+              @for (item of n.facts; track $index) {
+                <li>{{ item.text }} @if (item.url) { <a class="t mono" [href]="item.url" target="_blank" rel="noopener noreferrer">▶ {{ time(item.startS!) }}</a> }</li>
+              }
+            </ul>
+          }
+          @if (n.terms.length > 0) {
+            <h3>Pojmy</h3>
+            <dl class="terms">
+              @for (t of n.terms; track t.term) {
+                <dt>{{ t.term }}</dt>
+                <dd>{{ t.explanation }}</dd>
+              }
+            </dl>
+          }
+          <p class="muted small">Zápisek vytvořil model {{ n.source === 'segments' ? 'z uložených segmentů' : 'při analýze videa' }}; před citací si pasáž pusť.</p>
+        </section>
+      }
+
       @if (d.segments.length > 0) {
         <h2>Segmenty <span class="muted">· {{ d.segments.length }}</span></h2>
         @if (currentRunIsNotLatest()) {
@@ -186,6 +225,17 @@ interface Draft {
     }
   `,
   styles: `
+    .note { margin: 1.5rem 0 2rem; padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+    .note h2 { margin: 0 0 0.5rem; font-size: 1.125rem; }
+    .note h3 { margin: 1rem 0 0.25rem; font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .note-summary { margin: 0; font-size: 1.0625rem; }
+    .note ul { margin: 0; padding-left: 1.25rem; }
+    .note li { margin: 0.25rem 0; }
+    .note .t { font-size: 0.75rem; text-decoration: none; color: var(--muted); white-space: nowrap; }
+    .note .t:hover { color: var(--accent); }
+    .note .terms { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 0.75rem; margin: 0; }
+    .note .terms dt { font-weight: 600; font-size: inherit; color: var(--fg); text-transform: none; letter-spacing: 0; }
+    .note .terms dd { margin: 0; }
     .similar { margin: 2rem 0 1rem; }
     .similar h2 { font-size: 1rem; margin: 0 0 0.5rem; }
     .similar ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.625rem; }

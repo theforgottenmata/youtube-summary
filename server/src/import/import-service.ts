@@ -5,6 +5,7 @@ import { ProviderError, type VideoAnalyzer } from '../gemini/client.ts';
 import { extractModelOutput, ResponseFormatError, type ExtractedOutput } from '../gemini/response.ts';
 import type { EffectiveSegmentRow, Repository, RunRow, RunTrigger, SegmentCorrection, VideoRow } from '../db/repository.ts';
 import type { VideoMetadataFetcher } from './metadata.ts';
+import { parseNote } from '../domain/note.ts';
 
 export class ImportError extends Error {
   readonly code: string;
@@ -125,7 +126,8 @@ export class ImportService {
       ? await this.#repo.listEffectiveSegments(video.current_analysis_run_id)
       : [];
     const watches = await this.#repo.listWatchEvents(userId, video.id, 50);
-    return { video, runs, segments, watches };
+    const note = video.current_analysis_run_id ? await this.#repo.findNoteForRun(video.current_analysis_run_id) : null;
+    return { video, runs, segments, watches, note };
   }
 
   async correctSegment(userId: string, segmentId: string, body: unknown): Promise<EffectiveSegmentRow> {
@@ -274,6 +276,14 @@ export class ImportService {
     }
 
     await this.#repo.completeRunSuccess(run.id, outcome, validation.segments);
+    // Zápisek je doplněk: když chybí nebo je vadný, analýza platí a zápisek se dopočítá ze segmentů.
+    const note = parseNote(
+      (extracted.payload as Record<string, unknown> | null)?.['note'],
+      Math.max(...validation.segments.map((seg) => seg.end_s)),
+    );
+    if (note) {
+      await this.#repo.saveNote(run.id, note, { source: 'analysis', model: analyzer.model, promptVersion: analyzer.promptVersion });
+    }
     this.#onSegmentsChanged();
     this.#log('Analýza uložena', {
       runId: run.id,

@@ -4,7 +4,7 @@ Stav k 4. 12. 2026.
 
 ## Funguje (ověřeno)
 
-Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+Server: 89 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
 
 **Skutečné volání Gemini z aplikace funguje** (3. 12. 2026, na Macu uživatele): video Lattice `KoTG-0_smTE` → 7 segmentů, 23 s, 94 111 tokenů, validace prošla a výsledek se uložil.
 
@@ -33,6 +33,8 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 | Živá analýza: rozšíření v Chromiu na napodobené stránce YouTube → po prahu hlášení → analýza (napodobenina Gemini) → popup „Analýza hotová · 8 segmentů“; limit, duplicity, odmítnutí cizího obsahu | Playwright s načteným rozšířením + integrační testy |
 | Hledání podle významu: embeddingy se doplní samy po analýze i opravě, hybridní řazení, štítek „podobný význam“, podobná videa, záloha na fulltext; tvar požadavku Gemini embeddings | integrační testy (falešný embedder) + Playwright proti napodobenině |
 | Zámek databáze: druhý proces se odmítne se srozumitelnou hláškou, zámek se po ukončení uvolní, opuštěný se převezme | test + ruční kontrola |
+| Zápisek k videu (shrnutí, myšlenky, „vyzkoušej“, fakta, pojmy, časy): vzniká v rámci analýzy; ke starším analýzám se jednou dopočítá ze segmentů textovým voláním; časy za koncem videa se zahodí | integrační + HTTP testy (napodobenina Gemini) + Playwright (vzhled) |
+| Zeptej se knihovny: hybridní hledání → max. 12 číslovaných zdrojů → odpověď s [n], pokrytí, neshody; vymyšlené citace se odstraní; bez zdrojů se model nevolá; historie otázek | integrační testy (napodobenina Gemini) + Playwright (vzhled) |
 | Objevuj: embeddingy názvů celé historie, témata (váha, aktuálnost), pojmenování přes Gemini se zálohou, sloučení duplicit, doporučení bez viděných/Shorts/přenosů, důvod, kvóta, zamítnutí přetrvá obnovení, analýza doporučení | integrační testy + Playwright proti napodobenině Gemini a YouTube API (desktop, mobil, tmavý režim) |
 
 ## Zbývá ověřit
@@ -51,7 +53,8 @@ Server: 46 automatických testů (`npm test`) a typová kontrola (`npm run typec
 8. **Rozšíření na skutečném YouTube.** Selektory názvu a kanálu (`ytd-watch-metadata`) a třída reklamy `ad-showing` se mohou měnit; při chybě se použije název z titulku stránky. Ověřit i Safari (vyžaduje převod přes Xcode).
 9. **Embeddingy se skutečným klíčem:** název modelu (`npm run embeddings -- --check`), model ověřen (768 rozměrů, kalibrace prahu 0,66 na 4 dotazech); zbývá kvalita na skutečné knihovně.
 10. **Objevuj na skutečné historii:** kvalita témat (počet, pojmenování), doporučení z YouTube Data API se skutečným klíčem, rychlost prvního doplnění embeddingů ~7 500 názvů a limity API.
-11. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
+11. **Zápisky a odpovědi se skutečným modelem:** kvalita a konkrétnost zápisků (čísla, postupy), přesnost časů, zda odpověď drží jen zdroje a správně cituje; cena dopočtu zápisků ke starším analýzám (textové volání, odhadem ~2–4 tis. tokenů na video).
+12. **Data Portability API se skutečným účtem.** Ověřit: dostupnost pro účet v ČR, jak dlouho trvá export, přesný obsah ZIPu (názvy souborů, JSON vs. HTML, zda obsahuje i vyhledávání), `accessType` po volbě 30/180 dní a chování po 7 dnech v režimu Testing.
 
 ## Mimo rozsah tohoto kroku (vědomě)
 
