@@ -38,6 +38,7 @@ export interface TopicRow {
 
 export interface ProfileRow {
   id: string;
+  window_days: number | null;
   model: string;
   videos_used: number;
   labeled_by: string;
@@ -139,27 +140,36 @@ export class DiscoverRepository {
   // --- profil zájmů -------------------------------------------------------------
 
   /** Zhlédnutá videa s embeddingem názvu, bez videí sledovaných jen v YouTube Music. */
-  async listHistoryVideos(userId: string, model: string, now: Date): Promise<HistoryVideo[]> {
+  /** `since` = jen zhlédnutí od tohoto okamžiku (aktuální zájmy); `recent_count` = posledních 7 dní. */
+  async listHistoryVideos(userId: string, model: string, now: Date, since: Date | null = null): Promise<HistoryVideo[]> {
     const { rows } = await this.#db.query<Omit<HistoryVideo, 'embedding'> & { embedding: string }>(
       `select v.id as video_id, v.title, v.channel_name, e.embedding::text as embedding,
               count(*)::int as watch_count,
-              count(*) filter (where we.watched_at >= $3::timestamptz - interval '30 days')::int as recent_count,
+              count(*) filter (where we.watched_at >= $3::timestamptz - interval '7 days')::int as recent_count,
               max(we.watched_at) as last_watched_at
          from watch_events we
          join videos v on v.id = we.video_id
          join video_embeddings e on e.video_id = v.id and e.model = $2
         where we.user_id = $1 and coalesce(we.product, 'YouTube') <> 'YouTube Music'
+          and ($4::timestamptz is null or we.watched_at >= $4::timestamptz)
         group by v.id, v.title, v.channel_name, e.embedding`,
-      [userId, model, now],
+      [userId, model, now, since],
     );
     return rows.map((r) => ({ ...r, embedding: parseVector(r.embedding) }));
   }
 
-  async saveProfile(userId: string, model: string, videosUsed: number, labeledBy: string, topics: TopicInput[]): Promise<string> {
+  async saveProfile(
+    userId: string,
+    model: string,
+    videosUsed: number,
+    labeledBy: string,
+    topics: TopicInput[],
+    windowDays: number | null = null,
+  ): Promise<string> {
     return this.#db.transaction(async (tx) => {
       const { rows } = await tx.query<{ id: string }>(
-        `insert into interest_profiles (user_id, model, videos_used, labeled_by) values ($1, $2, $3, $4) returning id`,
-        [userId, model, videosUsed, labeledBy],
+        `insert into interest_profiles (user_id, model, videos_used, labeled_by, window_days) values ($1, $2, $3, $4, $5) returning id`,
+        [userId, model, videosUsed, labeledBy, windowDays],
       );
       const profileId = rows[0]!.id;
       for (const [position, t] of topics.entries()) {
@@ -177,7 +187,7 @@ export class DiscoverRepository {
 
   async latestProfile(userId: string): Promise<{ profile: ProfileRow; topics: TopicRow[] } | null> {
     const { rows } = await this.#db.query<ProfileRow>(
-      `select id, model, videos_used, labeled_by, created_at from interest_profiles where user_id = $1 order by created_at desc limit 1`,
+      `select id, model, videos_used, labeled_by, window_days, created_at from interest_profiles where user_id = $1 order by created_at desc limit 1`,
       [userId],
     );
     const profile = rows[0];
@@ -227,6 +237,15 @@ export class DiscoverRepository {
       [userId, topicIds, perTopic],
     );
     return rows;
+  }
+
+  /** Počet zhlédnutí od daného okamžiku (zda má smysl profil obnovit). */
+  async countWatchesSince(userId: string, since: Date): Promise<number> {
+    const { rows } = await this.#db.query<{ n: number }>(
+      `select count(*)::int as n from watch_events where user_id = $1 and watched_at >= $2`,
+      [userId, since],
+    );
+    return rows[0]?.n ?? 0;
   }
 
   // --- doporučení ----------------------------------------------------------------

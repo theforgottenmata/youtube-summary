@@ -229,6 +229,6 @@ export interface DiscoverState {
   running: boolean;
   lastError: string | null;
   titleEmbeddings: { embedded: number; total: number } | null;
-  profile: { createdAt: string; videosUsed: number; labeledBy: string } | null;
+  profile: { createdAt: string; videosUsed: number; labeledBy: string; windowDays: number | null } | null;
   topics: DiscoverTopic[];
 }

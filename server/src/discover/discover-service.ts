@@ -23,10 +23,15 @@ export class DiscoverError extends Error {
   }
 }
 
-/** Váha videa: kolikrát (logaritmicky) a jak nedávno ho uživatel sledoval (poločas 60 dní). */
+/** Poločas váhy podle stáří zhlédnutí: profil má odrážet, co uživatel sleduje teď. */
+const HALF_LIFE_DAYS = 14;
+/** Okna pro profil: nejdřív aktuální sledování, při malém počtu videí delší období. */
+const MIN_VIDEOS = 20;
+
+/** Váha videa: kolikrát (logaritmicky) a jak nedávno ho uživatel sledoval. */
 export function videoWeight(v: Pick<HistoryVideo, 'watch_count' | 'last_watched_at'>, now: Date): number {
   const ageDays = Math.max(0, (now.getTime() - v.last_watched_at.getTime()) / DAY);
-  return (1 + Math.log1p(v.watch_count)) * (0.25 + 0.75 * 0.5 ** (ageDays / 60));
+  return (1 + Math.log1p(v.watch_count)) * (0.1 + 0.9 * 0.5 ** (ageDays / HALF_LIFE_DAYS));
 }
 
 /** Shluky → témata seřazená podle váhy (bez pojmenování). */
@@ -72,6 +77,10 @@ export interface DiscoverServiceOptions {
   labeler: TopicLabeler | null;
   /** Před sestavením profilu: dopočítat chybějící embeddingy názvů (např. po importu historie). */
   prepare?: () => Promise<void>;
+  /** Poslední chyba doplňování embeddingů (zobrazí se na stránce). */
+  indexError?: () => string | null;
+  /** Profil z posledních N dní sledování (výchozí 30); při málo videích se okno prodlouží. */
+  windowDays?: number;
   now?: () => Date;
   log?: (message: string, details?: Record<string, unknown>) => void;
 }
@@ -84,6 +93,8 @@ export class DiscoverService {
   readonly #now: () => Date;
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
   readonly #prepare: () => Promise<void>;
+  readonly #indexError: () => string | null;
+  readonly windowDays: number;
   #running: Promise<unknown> | null = null;
   lastError: string | null = null;
 
@@ -95,6 +106,8 @@ export class DiscoverService {
     this.#now = options.now ?? (() => new Date());
     this.#log = options.log ?? (() => {});
     this.#prepare = options.prepare ?? (async () => {});
+    this.#indexError = options.indexError ?? (() => null);
+    this.windowDays = Math.max(1, options.windowDays ?? 30);
   }
 
   get youtubeConfigured(): boolean {
@@ -129,11 +142,18 @@ export class DiscoverService {
     return task;
   }
 
-  /** Automaticky jednou denně (plánovač); chyby jen do logu. */
-  async refreshIfStale(userId: string, maxAgeMs = DAY): Promise<void> {
+  /**
+   * Plánovač: obnovit, když od posledního profilu přibyla zhlédnutí a uplynulo `minAgeMs`
+   * (výchozí 6 h, ~4× denně ≈ 8 000 z 10 000 jednotek kvóty YouTube), nebo jednou denně vždy.
+   */
+  async refreshIfStale(userId: string, minAgeMs = 6 * 3_600_000): Promise<void> {
     if (!this.#embedder || this.#running) return;
     const latest = await this.#repo.latestProfile(userId);
-    if (latest && this.#now().getTime() - latest.profile.created_at.getTime() < maxAgeMs) return;
+    if (latest) {
+      const age = this.#now().getTime() - latest.profile.created_at.getTime();
+      if (age < minAgeMs) return;
+      if (age < DAY && (await this.#repo.countWatchesSince(userId, latest.profile.created_at)) === 0) return;
+    }
     try {
       const result = await this.refresh(userId);
       this.#log('Objevuj obnoveno', result);
@@ -147,8 +167,16 @@ export class DiscoverService {
   async refreshProfile(userId: string): Promise<number> {
     const embedder = this.#requireEmbedder();
     const now = this.#now();
-    const videos = await this.#repo.listHistoryVideos(userId, embedder.model, now);
-    if (videos.length < 20) {
+    // Aktuální sledování; když je ho málo, delší okno, nakonec celá historie.
+    let windowDays: number | null = null;
+    let videos: HistoryVideo[] = [];
+    for (const days of [this.windowDays, this.windowDays * 3, null]) {
+      const since = days === null ? null : new Date(now.getTime() - days * DAY);
+      videos = await this.#repo.listHistoryVideos(userId, embedder.model, now, since);
+      windowDays = days;
+      if (videos.length >= MIN_VIDEOS) break;
+    }
+    if (videos.length < MIN_VIDEOS) {
       throw new DiscoverError(
         'NOT_ENOUGH_DATA',
         `Na profil zájmů je potřeba aspoň 20 zhlédnutých videí s názvem (teď ${videos.length}). Pokud jsi historii právě nahrál, embeddingy názvů se ještě počítají.`,
@@ -180,7 +208,7 @@ export class DiscoverService {
         exampleVideoIds: c.examples.slice(0, 8).map((v) => v.video_id),
       })),
     );
-    await this.#repo.saveProfile(userId, embedder.model, videos.length, labeledBy, topics);
+    await this.#repo.saveProfile(userId, embedder.model, videos.length, labeledBy, topics, windowDays);
     return topics.length;
   }
 
@@ -276,10 +304,15 @@ export class DiscoverService {
     return {
       configured: { embeddings: this.embeddingsConfigured, youtube: this.youtubeConfigured },
       running: this.running,
-      lastError: this.lastError,
+      lastError: this.lastError ?? this.#indexError(),
       titleEmbeddings: progress,
       profile: latest
-        ? { createdAt: latest.profile.created_at, videosUsed: latest.profile.videos_used, labeledBy: latest.profile.labeled_by }
+        ? {
+            createdAt: latest.profile.created_at,
+            videosUsed: latest.profile.videos_used,
+            labeledBy: latest.profile.labeled_by,
+            windowDays: latest.profile.window_days,
+          }
         : null,
       topics: topics.map((t) => ({
         id: t.id,

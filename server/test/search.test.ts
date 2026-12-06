@@ -159,3 +159,26 @@ describe('Gemini embedder', () => {
     await assert.rejects(e.embedQuery('x'), { code: 'NOT_FOUND' });
   });
 });
+
+test('indexer: při limitu API (429) počká a pokračuje', async () => {
+  const { EmbeddingError } = await import('../src/gemini/embeddings.ts');
+  const inner = new ConceptEmbedder();
+  let calls = 0;
+  const flaky = {
+    model: inner.model,
+    dimensions: inner.dimensions,
+    embedQuery: (t: string) => inner.embedQuery(t),
+    embedDocuments: async (texts: string[]) => {
+      calls++;
+      if (calls === 1) throw new EmbeddingError('RESOURCE_EXHAUSTED', 'limit', 429);
+      return inner.embedDocuments(texts);
+    },
+  };
+  await service.requestImport(USER, 'CLIMBING001');
+  await service.whenIdle();
+  await indexer.whenIdle();
+  await db.exec('truncate segment_embeddings');
+  const retrying = new EmbeddingIndexer({ repository: repo, embedder: flaky, retryDelayMs: 1 });
+  assert.equal(await retrying.runOnce(), 8);
+  assert.equal(calls, 2);
+});

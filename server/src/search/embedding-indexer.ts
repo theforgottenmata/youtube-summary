@@ -1,5 +1,5 @@
 import type { Repository } from '../db/repository.ts';
-import { MAX_BATCH, type TextEmbedder } from '../gemini/embeddings.ts';
+import { EmbeddingError, MAX_BATCH, type TextEmbedder } from '../gemini/embeddings.ts';
 import type { DiscoverRepository } from '../discover/discover-repository.ts';
 
 /**
@@ -12,6 +12,7 @@ export class EmbeddingIndexer {
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
   readonly #discover: DiscoverRepository | null;
   readonly #pauseMs: number;
+  readonly #retryDelayMs: number;
   #running: Promise<void> | null = null;
   #again = false;
   lastError: string | null = null;
@@ -23,6 +24,7 @@ export class EmbeddingIndexer {
     discover?: DiscoverRepository | null;
     /** Pauza mezi dávkami (šetrnost k limitům API při prvním doplnění tisíců videí). */
     pauseMs?: number;
+    retryDelayMs?: number;
     log?: (message: string, details?: Record<string, unknown>) => void;
   }) {
     this.#repo = options.repository;
@@ -30,6 +32,7 @@ export class EmbeddingIndexer {
     this.#log = options.log ?? (() => {});
     this.#discover = options.discover ?? null;
     this.#pauseMs = options.pauseMs ?? 0;
+    this.#retryDelayMs = options.retryDelayMs ?? 65_000;
   }
 
   get model(): string {
@@ -58,7 +61,7 @@ export class EmbeddingIndexer {
     for (;;) {
       const batch = await this.#repo.listSegmentsNeedingEmbedding(this.#embedder.model, MAX_BATCH);
       if (batch.length === 0) break;
-      const vectors = await this.#embedder.embedDocuments(batch.map((b) => b.content));
+      const vectors = await this.#embedWithRetry(batch.map((b) => b.content));
       await this.#repo.saveEmbeddings(
         this.#embedder.model,
         batch.map((b, i) => ({ segmentId: b.segment_id, contentHash: b.content_hash, embedding: vectors[i]! })),
@@ -71,7 +74,7 @@ export class EmbeddingIndexer {
     for (;;) {
       const batch = await this.#discover.listVideosNeedingEmbedding(this.#embedder.model, MAX_BATCH);
       if (batch.length === 0) break;
-      const vectors = await this.#embedder.embedDocuments(batch.map((b) => b.content));
+      const vectors = await this.#embedWithRetry(batch.map((b) => b.content));
       await this.#discover.saveVideoEmbeddings(
         this.#embedder.model,
         batch.map((b, i) => ({ videoId: b.video_id, contentHash: b.content_hash, embedding: vectors[i]! })),
@@ -81,6 +84,20 @@ export class EmbeddingIndexer {
       await this.#pause();
     }
     return total;
+  }
+
+  /** Při překročení minutového limitu API (429) počkat a zkusit znovu, max. 5×. */
+  async #embedWithRetry(texts: string[]): Promise<number[][]> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.#embedder.embedDocuments(texts);
+      } catch (error) {
+        const limited = error instanceof EmbeddingError && (error.httpStatus === 429 || error.code === 'RESOURCE_EXHAUSTED');
+        if (!limited || attempt >= 5) throw error;
+        this.#log('Limit API pro embeddingy, čekám minutu', { attempt: attempt + 1 });
+        await new Promise((r) => setTimeout(r, this.#retryDelayMs));
+      }
+    }
   }
 
   #pause(): Promise<void> {

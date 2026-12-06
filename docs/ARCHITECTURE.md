@@ -77,7 +77,8 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
 
 ```
 názvy + kanály všech videí v knihovně → video_embeddings (stejný embedder jako segmenty)
-profil: zhlédnutá videa (bez YouTube Music), váha = (1 + ln(1 + počet zhlédnutí)) × (0,25 + 0,75 × 0,5^(stáří/60 dní))
+profil: zhlédnutá videa za posledních 30 dní (málo → 90 dní → vše; bez YouTube Music),
+  váha = (1 + ln(1 + počet zhlédnutí)) × (0,1 + 0,9 × 0,5^(stáří/14 dní))
   → max. 3 000 nejvýznamnějších → vážené sférické k-means (k = √(n/8), 3–14, deterministické)
   → shluky ≥ 2 % váhy a ≥ 3 videa, max. 10 → 15 nejbližších názvů → Gemini: český název + 2 dotazy
     (záloha bez modelu: nejčastější slova) → stejně pojmenovaná témata se sloučí
@@ -88,9 +89,10 @@ doporučení: dotazy → YouTube search.list (25 výsledků, 100 jednotek) → b
   → důvod = nejpodobnější zhlédnuté video tématu
 ```
 
-- Profil se obnovuje sám jednou denně (plánovač po doplnění embeddingů) nebo tlačítkem; nový profil nahradí starý. Doporučení ve stavu `new` se při obnovení nahradí, zamítnutá a otevřená zůstávají, aby se nevracela.
+- Profil se obnovuje sám po nových zhlédnutích (nejdřív po 6 h, ~8 000 z 10 000 jednotek kvóty denně), jinak jednou denně, nebo tlačítkem; nový profil nahradí starý. Doporučení ve stavu `new` se při obnovení nahradí, zamítnutá a otevřená zůstávají, aby se nevracela.
 - Názvy videí jdou do Gemini jako data s pokynem ignorovat instrukce v nich; výstup prochází schématem.
 - Shlukování 3 000 × 768 trvá ~0,2 s (kontejner).
+- Embeddingy názvů: dávky po 100 s pauzou 2,1 s (pod minutovým limitem API); při 429 čekání 65 s a nový pokus (max. 5×). První naplnění 3 000 názvů za pár sekund narazilo na limit.
 
 ## Rozhodnutí
 

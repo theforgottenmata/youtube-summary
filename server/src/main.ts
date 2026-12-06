@@ -48,7 +48,8 @@ const indexer = embedder
       repository,
       embedder,
       discover: discoverRepository,
-      pauseMs: 500,
+      // ~100 textů za 2,1 s ≈ 2 850 za minutu (pod minutovým limitem API).
+      pauseMs: 2100,
       log: (message, details) => console.log(`[hledání] ${message}`, details ? JSON.stringify(details) : ''),
     })
   : null;
@@ -85,6 +86,8 @@ const discover = new DiscoverService({
   embedder,
   youtube: config.youtubeApiKey ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) }) : null,
   labeler: analyzer instanceof GeminiClient ? new GeminiTopicLabeler(analyzer) : null,
+  windowDays: config.discoverWindowDays,
+  indexError: () => indexer?.lastError ?? null,
   prepare: async () => {
     if (!indexer) return;
     indexer.schedule();
@@ -114,6 +117,7 @@ if (indexer) {
   indexTimer = setInterval(() => {
     indexer.schedule();
     void indexer.whenIdle().then(() => discover.refreshIfStale(config.userId));
+  // (každých 10 min: doplnit embeddingy; profil se obnoví po nových zhlédnutích, max. po 6 h)
   }, 10 * 60_000);
   indexTimer.unref();
 }

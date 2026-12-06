@@ -66,7 +66,7 @@ Když embeddingy nejsou k dispozici, hledání tiše použije jen fulltext.
 
 ## Objevuj: témata a doporučení nových videí
 
-Stránka **Objevuj** sestaví z celé historie sledování tvoje témata zájmu (embeddingy názvů všech zhlédnutých videí → shluky → pojmenování přes Gemini) a ukáže, kolik sledování které téma tvoří a jestli je teď aktuální. Ke každému tématu najde přes YouTube Data API nová videa, která jsi ještě neviděl, seřadí je podle shody s tématem a ukáže, kterému zhlédnutému videu se podobají. Analyzuje se jen to, na co klikneš (**Analyzovat**); **Nezajímá mě** video skryje natrvalo. Obnovuje se samo jednou denně.
+Stránka **Objevuj** sestaví z toho, co sleduješ teď (posledních 30 dní, `DISCOVER_WINDOW_DAYS`; při málo videích 90 dní, pak celá historie), tvoje témata zájmu (embeddingy názvů všech zhlédnutých videí → shluky → pojmenování přes Gemini) a ukáže, kolik sledování které téma tvoří a jestli je teď aktuální. Ke každému tématu najde přes YouTube Data API nová videa, která jsi ještě neviděl, seřadí je podle shody s tématem a ukáže, kterému zhlédnutému videu se podobají. Analyzuje se jen to, na co klikneš (**Analyzovat**); **Nezajímá mě** video skryje natrvalo. Obnovuje se samo, když přibydou zhlédnutí (nejdřív po 6 hodinách, tedy max. ~4× denně), jinak jednou denně.
 
 Bez `YOUTUBE_API_KEY` funguje jen profil zájmů. Klíč (zdarma):
 

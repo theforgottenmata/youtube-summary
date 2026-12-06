@@ -119,7 +119,7 @@ async function setup() {
   const indexer = new EmbeddingIndexer({ repository: repo, embedder, discover: discoverRepo });
   await indexer.runOnce();
   const yt = fakeYouTube();
-  const discover = new DiscoverService({ discover: discoverRepo, embedder, youtube: yt.client, labeler, now: () => NOW });
+  const discover = new DiscoverService({ discover: discoverRepo, embedder, youtube: yt.client, labeler, now: () => NOW, windowDays: 365 });
   return { embedder, indexer, discover, yt };
 }
 
@@ -187,9 +187,42 @@ describe('Objevuj', () => {
     }
   });
 
+  test('výchozí profil je z aktuálního sledování (30 dní); starší témata se neukazují', async () => {
+    const { embedder, yt } = await setup();
+    const current = new DiscoverService({ discover: discoverRepo, embedder, youtube: yt.client, labeler, now: () => NOW });
+    await current.refresh(USER);
+    const state = await current.state(USER);
+    assert.equal(state.profile?.windowDays, 30);
+    assert.deepEqual(state.topics.map((t) => t.label), ['Lezení']);
+    assert.ok(state.topics[0]!.recommendations.every((r) => r.youtubeId.startsWith('NEWCLIMB')));
+  });
+
+  test('málo aktuálních videí: okno se prodlouží', async () => {
+    const { embedder, yt } = await setup();
+    // Za 60 dní od teď je posledních 30 dní prázdných → 90 dní (vaření) a dál.
+    const later = new DiscoverService({
+      discover: discoverRepo, embedder, youtube: yt.client, labeler,
+      now: () => new Date(NOW.getTime() + 60 * 86_400_000),
+    });
+    await later.refresh(USER);
+    const state = await later.state(USER);
+    assert.equal(state.profile?.windowDays, 90);
+  });
+
+  test('plánovač: obnoví jen po nových zhlédnutích a nejdřív po 6 h', async () => {
+    const { embedder } = await setup();
+    let clock = NOW;
+    const svc = new DiscoverService({ discover: discoverRepo, embedder, youtube: null, labeler, now: () => clock });
+    await svc.refreshIfStale(USER);
+    const first = (await svc.state(USER)).profile!.createdAt;
+    clock = new Date(NOW.getTime() + 7 * 3_600_000);
+    await svc.refreshIfStale(USER);
+    assert.equal((await svc.state(USER)).profile!.createdAt.getTime(), first.getTime(), 'bez nových zhlédnutí nic');
+  });
+
   test('málo dat: srozumitelná chyba; bez YouTube klíče aspoň profil', async () => {
     const embedder = new ConceptEmbedder();
-    const empty = new DiscoverService({ discover: discoverRepo, embedder, youtube: null, labeler, now: () => NOW });
+    const empty = new DiscoverService({ discover: discoverRepo, embedder, youtube: null, labeler, now: () => NOW, windowDays: 365 });
     await assert.rejects(empty.refresh(USER), { code: 'NOT_ENOUGH_DATA' });
     await setup();
     const result = await empty.refresh(USER);

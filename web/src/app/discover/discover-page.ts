@@ -21,7 +21,7 @@ import type { DiscoverState, Recommendation } from '../core/api.types';
 
     @if (state(); as s) {
       <p class="muted lead">
-        Témata, kterým se věnuješ, sestavená z celé historie sledování, a k nim nová videa, která jsi ještě neviděl.
+        Témata podle toho, co teď sleduješ, a k nim nová videa, která jsi ještě neviděl.
         Analyzuje se jen to, co si vybereš.
       </p>
 
@@ -45,7 +45,9 @@ import type { DiscoverState, Recommendation } from '../core/api.types';
 
       @if (s.profile; as p) {
         <p class="muted small">
-          Profil z {{ num(p.videosUsed) }} videí, {{ p.createdAt | date: 'd. M. y H:mm' }}. Obnovuje se samo jednou denně.
+          Z {{ num(p.videosUsed) }} videí
+          @if (p.windowDays) { zhlédnutých za posledních {{ p.windowDays }} dní } @else { z celé historie },
+          {{ p.createdAt | date: 'd. M. y H:mm' }}. Obnovuje se samo, když sleduješ nová videa (nejčastěji po 6 hodinách).
         </p>
       } @else if (s.configured.embeddings && !busy()) {
         <p class="muted">Profil zatím není. Sestaví se sám, nebo klikni na „Sestavit profil“.</p>
@@ -57,8 +59,8 @@ import type { DiscoverState, Recommendation } from '../core/api.types';
             <h2 [id]="'t-' + t.id">{{ t.label }}</h2>
             <span class="muted small">
               {{ t.weight | percent: '1.0-0' }} sledování
-              @if (t.recentShare >= 0.2) { · <span class="hot">teď hodně ({{ t.recentShare | percent: '1.0-0' }} za 30 dní)</span> }
-              @else if (t.recentShare < 0.03) { · poslední měsíc skoro nic }
+              @if (t.recentShare >= 0.2) { · <span class="hot">tento týden {{ t.recentShare | percent: '1.0-0' }}</span> }
+              @else if (t.recentShare < 0.03) { · tento týden skoro nic }
             </span>
           </header>
           <p class="small muted seen">

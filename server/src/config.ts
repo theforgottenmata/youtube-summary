@@ -21,6 +21,8 @@ export interface Config {
   autoAnalyzeDailyLimit: number;
   /** Klíč YouTube Data API v3 pro doporučení nových videí; bez něj jen profil zájmů. */
   youtubeApiKey: string | null;
+  /** Objevuj: profil z posledních N dní sledování. */
+  discoverWindowDays: number;
   /** Jen pro testy proti napodobenině API. */
   youtubeBaseUrl: string | null;
   /** Model pro embeddingy (hledání podle významu); `off` = vypnuto. */
@@ -50,6 +52,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tokenEncryptionKey: env['TOKEN_ENCRYPTION_KEY']?.trim() || null,
     tokenKeyFile: env['TOKEN_KEY_FILE'] ?? `${serverRoot}data/token.key`,
     youtubeApiKey: env['YOUTUBE_API_KEY']?.trim() || null,
+    discoverWindowDays: nonNegativeInt(env['DISCOVER_WINDOW_DAYS'], 30) || 30,
     youtubeBaseUrl: env['YOUTUBE_BASE_URL']?.trim() || null,
     embeddingModel: embeddingModel(env['EMBEDDING_MODEL']),
     autoAnalyzeDailyLimit: nonNegativeInt(env['AUTO_ANALYZE_DAILY_LIMIT'], 5),
