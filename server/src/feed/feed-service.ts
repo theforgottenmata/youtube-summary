@@ -8,7 +8,7 @@ import type { GeminiClient } from '../gemini/client.ts';
 import { extractModelOutput } from '../gemini/response.ts';
 import type { OverviewRepository } from '../overview/overview-repository.ts';
 import { candidateText, type FeedCandidate, type FeedItemRow, type FeedRepository, type IntentRow } from './feed-repository.ts';
-import { diversify, relevance, scoreItem, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
+import { diversify, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -246,9 +246,27 @@ export class FeedService {
     const topics: TasteTopic[] = [];
     const longTerm = (overview?.topics ?? []).map((t) => ({ t, w: t.share * (TREND_FACTOR[t.trend] ?? 1) }));
     const maxLong = Math.max(1e-9, ...longTerm.map((x) => x.w));
-    for (const { t, w } of longTerm) topics.push({ label: t.label, centroid: t.centroid, weight: w / maxLong, current: false });
+    for (const { t, w } of longTerm) {
+      topics.push({ label: t.label, centroid: t.centroid, weight: w / maxLong, current: false, learning: t.kind === null ? null : t.kind === 'learn' });
+    }
     const maxCurrent = Math.max(1e-9, ...(current?.topics ?? []).map((t) => t.weight));
-    for (const t of current?.topics ?? []) topics.push({ label: t.label, centroid: t.centroid, weight: t.weight / maxCurrent, current: true });
+    for (const t of current?.topics ?? []) {
+      // Druh aktuálního tématu podle nejbližšího dlouhodobého.
+      const nearest = longTerm.reduce<{ kind: string | null; sim: number }>(
+        (best, { t: lt }) => {
+          const sim = dot(lt.centroid, t.centroid);
+          return sim > best.sim ? { kind: lt.kind, sim } : best;
+        },
+        { kind: null, sim: -Infinity },
+      );
+      topics.push({
+        label: t.label,
+        centroid: t.centroid,
+        weight: t.weight / maxCurrent,
+        current: true,
+        learning: nearest.kind === null ? null : nearest.kind === 'learn',
+      });
+    }
 
     const raw = stats.map((s) => ({ s, a: channelAffinityRaw(s.decayed, s.completion, s.completion_samples) }));
     const maxA = Math.max(1e-9, ...raw.map((r) => r.a));
@@ -268,7 +286,7 @@ export class FeedService {
     await this.#repo.saveScores(
       items.map((item) => {
         const s = scoreItem(item, ctx);
-        return { id: item.id, score: s.score, reasons: s.reasons, parts: roundParts(s.parts) };
+        return { id: item.id, score: s.score, reasons: s.reasons, parts: roundParts(s.parts), learning: s.learning };
       }),
     );
     return items.length;
@@ -280,7 +298,7 @@ export class FeedService {
     const items = (await this.#repo.activeItems(userId))
       .map((i) => ({ ...i, rank: i.status === 'opened' ? i.score * 0.7 : i.score }))
       .sort((a, b) => b.rank - a.rank);
-    const chosen = diversify(items, limit);
+    const chosen = withLearningShare(diversify(items, limit * 3)).slice(0, limit);
     return {
       configured: { youtube: this.#youtube !== null, embeddings: this.#embedder !== null, intent: this.#client !== null && this.#embedder !== null },
       running: this.running,
@@ -578,6 +596,7 @@ function itemDto(i: FeedItemRow) {
     url: `https://www.youtube.com/watch?v=${i.youtube_id}`,
     score: i.score,
     scoreParts: i.score_parts,
+    learning: i.learning,
     reasons: i.reasons,
     status: i.status,
   };

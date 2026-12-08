@@ -120,8 +120,9 @@ export function views(n: number | null): string {
               </a>
               <a class="title" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="opened(v.id)">{{ v.title }}</a>
               <div class="meta small muted">{{ v.channelName }} · {{ views(v.viewCount) }} zhlédnutí · {{ ago(v.publishedAt) }}</div>
-              @if (v.reasons.length > 0) {
+              @if (v.reasons.length > 0 || v.learning) {
                 <div class="reasons">
+                  @if (v.learning) { <span class="reason learn" title="Vzdělávací téma: ve feedu je aspoň každé třetí takové">učení</span> }
                   @for (r of v.reasons; track r) { <span class="reason">{{ r }}</span> }
                 </div>
               }
@@ -136,7 +137,7 @@ export function views(n: number | null): string {
             </li>
           }
         </ul>
-        <p class="muted small foot">Pořadí: tvoje témata, kanály, které sleduješ a dokoukáváš (z rozšíření), čerstvost a kvalita. 👍 a 👎 ho hned upraví.</p>
+        <p class="muted small foot">Pořadí: tvoje témata, kanály, které sleduješ a dokoukáváš (z rozšíření), čerstvost a kvalita; aspoň každé třetí video je z vzdělávacích témat. 👍 a 👎 pořadí hned upraví.</p>
       }
     } @else if (!error()) {
       <p class="muted">Načítám…</p>
@@ -171,6 +172,7 @@ export function views(n: number | null): string {
     .card.seen { opacity: 0.6; }
     .reasons { display: flex; flex-wrap: wrap; gap: 0.25rem; }
     .reason { font-size: 0.6875rem; padding: 0.0625rem 0.375rem; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
+    .reason.learn { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
     .actions { display: flex; gap: 0.25rem; align-items: center; }
     .act { font: inherit; background: none; border: 1px solid var(--border); border-radius: 6px; padding: 0.125rem 0.5rem; cursor: pointer; color: var(--muted); }
     .act:hover { border-color: var(--accent); color: var(--fg); }

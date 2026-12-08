@@ -64,6 +64,7 @@ export function year(date: string | null): string {
                 <div class="head">
                   <span class="label">{{ t.label }}</span>
                   <span class="trend" [class]="'trend ' + t.trend" [title]="hint[t.trend]">{{ trend[t.trend] }}</span>
+                  @if (t.kind === 'learn') { <span class="learn" title="Vzdělávací téma: ve feedu je aspoň každé třetí video z takových">učení</span> }
                 </div>
                 <div class="meta small muted">
                   {{ pct(t.share) }} sledování · {{ num(t.watchCount) }} zhlédnutí · od {{ year(t.firstWatchedAt) }}
@@ -107,6 +108,7 @@ export function year(date: string | null): string {
     .label { font-weight: 600; font-size: 1.0625rem; }
     .trend { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.0625rem 0.375rem; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
     .trend.rising, .trend.new { color: var(--accent); }
+    .learn { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.0625rem 0.375rem; border-radius: 4px; color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
     .know { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ok { color: var(--ok); font-weight: 600; }
     .foot { margin-top: 1.25rem; }

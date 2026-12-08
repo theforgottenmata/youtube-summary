@@ -82,14 +82,14 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
 ## Feed „Pro tebe“
 
 - Kandidáti (`FeedService.refresh`): kanály z historie (2 roky, poločas 90 dní, × dokoukávání) → top 40 → `playlistItems` (UC… → UU…, 1 jednotka), @handle → `channels?forHandle` (1 jednotka, uloženo v `feed_channels`) → `videos` (detaily) + doporučení z Objevuj. Ukládá `feed_items` s embeddingem textu (název, kanál, popis).
-- Skóre (`scoring.ts`): 0,45 zájem (max. podobnost k tématům Přehledu × vývoj a Objevuj) + 0,25 kanál + 0,15 čerstvost (poločas 14 dní) + 0,15 kvalita + 👍/👎 (podobnost k ohodnoceným). Výběr: max. 2 na kanál, bez kopií od jiných kanálů.
+- Skóre (`scoring.ts`): 0,45 zájem (přebytek podobnosti k tématu nad podobností k průměrnému sledování, plná shoda při +0,12; jinak by široké „sběrné“ téma bylo podobné všemu) + 0,25 kanál + 0,15 čerstvost (poločas 14 dní) + 0,15 kvalita + 👍/👎 (podobnost k ohodnoceným). 👍/👎 stejně (přebytek, nebo podobnost > 0,85). Výběr: max. 2 na kanál, bez kopií od jiných kanálů, v každé trojici aspoň jedno video z tématu druhu `learn` (`overview_topics.kind`, rozděleno Gemini; aktuální témata Objevuj dědí druh nejbližšího dlouhodobého).
 - Dokoukávání: rozšíření posílá `POST /api/live/progress` (viděné sekundy bez reklam a pauz, délka) → `watch_progress`.
 - Najdi mi video: Gemini plán (dotazy, délka) → `search` (100 jednotek/dotaz) + feed → embeddingy → 0,65 shoda s přáním + 0,35 osobní skóre → top 12 → Gemini výběr 3–5 s důvodem → `intent_searches`; vybraná videa se uloží do feedu kvůli 👍/👎.
 
 ## Přehled (dlouhodobá témata a znalostní karty)
 
 - `OverviewService.rebuild`: celá historie (embeddingy názvů) → vážené sférické k-means nad max. 4 000 nejsledovanějšími videi (k = √(n/10), 4–24), pak přiřazení všech videí → pojmenování (`GeminiTopicLabeler`) → sloučení stejných názvů → témata s podílem ≥ 1 % a ≥ 5 videi, max. 20. Ukládá `overview_profiles`, `overview_topics` (měsíční počty, kanály, vývoj) a `overview_topic_videos`.
-- Vývoj (`topicTrend`): poslední 3 měsíce proti průměrnému čtvrtletí předchozích 12 měsíců; nové = začátek v posledních 90 dnech, spí = rok nic.
+- Vývoj (`topicTrend`): poslední 3 měsíce proti průměrnému čtvrtletí předchozích 12 měsíců; roste = počet ×1,5 a zároveň podíl na sledování ×1,2 (když se celkově sleduje víc, neroste všechno); slábne = počet pod polovinu nebo 4 měsíce nic; nové = začátek v posledních 90 dnech; spí = rok nic.
 - Analyzovaná videa mimo historii a videa analyzovaná po přepočtu se k tématu přiřadí podle podobnosti (≥ 0,6).
 - Karta (`knowledge_cards`): max. 25 zápisků tématu jako číslované podklady + názvy neanalyzovaných videí (pro mezery) → `generateContent` se schématem. Otisk zápisků (`notes_hash`) určuje, zda je karta zastaralá; automaticky nejvýš 1× denně. Při přepočtu témat se karta přenese na téma s podobností středů ≥ 0,85.
 - Plánovač: každých 10 min `refreshIfStale` (přepočet po 7 dnech a nových zhlédnutích, jinak jen karty); po nové analýze se karty naplánují.

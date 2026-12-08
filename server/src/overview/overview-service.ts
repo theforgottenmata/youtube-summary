@@ -4,6 +4,7 @@ import { dot, normalizeVector, sphericalKMeans } from '../discover/clustering.ts
 import { KeywordTopicLabeler, type TopicLabeler } from '../discover/labeler.ts';
 import type { GeminiClient } from '../gemini/client.ts';
 import { extractModelOutput } from '../gemini/response.ts';
+import { classifyTopicKinds } from './topic-kind.ts';
 import type {
   CardItem,
   CardSource,
@@ -56,16 +57,30 @@ export function lastMonths(now: Date, count: number): string[] {
  * Vývoj zájmu: poslední 3 měsíce proti průměrnému čtvrtletí předchozího roku.
  * new = začal v posledních 90 dnech; dormant = rok nic; fading = 4 měsíce nic nebo výrazný pokles.
  */
-export function topicTrend(monthly: Record<string, number>, first: Date | null, last: Date | null, now: Date): Trend {
+export function topicTrend(
+  monthly: Record<string, number>,
+  first: Date | null,
+  last: Date | null,
+  now: Date,
+  overall: Record<string, number> | null = null,
+): Trend {
   if (!first || !last) return 'dormant';
   if (now.getTime() - last.getTime() > 365 * DAY) return 'dormant';
   if (now.getTime() - first.getTime() <= 90 * DAY) return 'new';
   const months = lastMonths(now, 15);
-  const sum = (keys: string[]) => keys.reduce((s, k) => s + (monthly[k] ?? 0), 0);
-  const recent = sum(months.slice(12));
-  const before = sum(months.slice(0, 12)) / 4;
+  const sum = (m: Record<string, number>, keys: string[]) => keys.reduce((s, k) => s + (m[k] ?? 0), 0);
+  const recent = sum(monthly, months.slice(12));
+  const before = sum(monthly, months.slice(0, 12)) / 4;
   if (now.getTime() - last.getTime() > 120 * DAY) return 'fading';
-  if (recent >= 3 && recent > before * 1.5) return 'rising';
+  // „Roste“ jen když roste počet i podíl na sledování: když uživatel sleduje víc celkově,
+  // nesmí růst všechno. „Slábne“ jen při skutečném poklesu (ne když přibyla jiná témata).
+  let shareGrows = true;
+  if (overall) {
+    const totalRecent = sum(overall, months.slice(12));
+    const totalBefore = sum(overall, months.slice(0, 12)) / 4;
+    shareGrows = totalRecent > 0 && totalBefore > 0 ? recent / totalRecent > (before / totalBefore) * 1.2 : true;
+  }
+  if (recent >= 3 && recent > before * 1.5 && shareGrows) return 'rising';
   if (before > 0 && recent < before * 0.5) return 'fading';
   return 'steady';
 }
@@ -121,6 +136,7 @@ export function summarizeTopic(
   monthlyByVideo: Map<string, Record<string, number>>,
   totalWatches: number,
   now: Date,
+  overall: Record<string, number> | null = null,
 ): Omit<OverviewTopicInput, 'members'> & { memberSims: Array<{ videoId: string; similarity: number }> } {
   const monthly: Record<string, number> = {};
   const channels = new Map<string, number>();
@@ -143,7 +159,7 @@ export function summarizeTopic(
     share: watchCount / (totalWatches || 1),
     firstWatchedAt: first,
     lastWatchedAt: last,
-    trend: topicTrend(monthly, first, last, now),
+    trend: topicTrend(monthly, first, last, now, overall),
     monthly,
     channels: [...channels.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, count]) => ({ name, count })),
     centroid,
@@ -312,6 +328,8 @@ export class OverviewService {
     }
     const monthly = await this.#repo.monthlyWatches(userId);
     const totalWatches = videos.reduce((s, v) => s + v.watch_count, 0);
+    const overall: Record<string, number> = {};
+    for (const m of monthly.values()) for (const [k, n] of Object.entries(m)) overall[k] = (overall[k] ?? 0) + n;
     const clusters = clusterHistory(videos);
 
     // Pojmenování: vzorek nejtypičtějších a nejsledovanějších názvů.
@@ -348,7 +366,7 @@ export class OverviewService {
       const weights = members.map((v) => 1 + Math.log1p(v.watch_count));
       const sum = new Array<number>(members[0]!.embedding.length).fill(0);
       members.forEach((v, j) => v.embedding.forEach((x, d) => (sum[d]! += x * weights[j]!)));
-      return summarizeTopic(g.label, normalizeVector(sum), members, monthly, totalWatches, now);
+      return summarizeTopic(g.label, normalizeVector(sum), members, monthly, totalWatches, now, overall);
     });
     topics = topics
       .filter((t) => t.share >= MIN_SHARE && t.videoCount >= MIN_VIDEOS_PER_TOPIC)
@@ -380,8 +398,25 @@ export class OverviewService {
       inputs,
     );
     this.#log('Přehled přepočítán', { videos: videos.length, topics: inputs.length });
+    await this.classifyKinds(userId);
     this.scheduleCards(userId);
     return inputs.length;
+  }
+
+  /** Rozdělí témata bez druhu na vzdělávací a zábavná (pro poměr ve feedu). Chyba nic nezastaví. */
+  async classifyKinds(userId: string): Promise<number> {
+    if (!this.#client) return 0;
+    const latest = await this.#repo.latestProfile(userId);
+    const missing = (latest?.topics ?? []).filter((t) => t.kind === null);
+    if (missing.length === 0) return 0;
+    try {
+      const kinds = await classifyTopicKinds(this.#client, missing.map((t) => t.label));
+      await this.#repo.setTopicKinds(missing.map((t, i) => ({ id: t.id, kind: kinds[i] ?? null })));
+      return missing.length;
+    } catch (error) {
+      this.#log('Rozdělení témat na vzdělávací a zábavná selhalo', { error: String(error) });
+      return 0;
+    }
   }
 
   /** Plánovač: přehled po týdnu, když přibyla zhlédnutí (nebo když chybí); pak karty. */
@@ -402,6 +437,7 @@ export class OverviewService {
       }
       return;
     }
+    await this.classifyKinds(userId);
     this.scheduleCards(userId);
   }
 
@@ -636,6 +672,7 @@ function topicDto(t: OverviewTopicRow, months: string[]) {
     firstWatchedAt: t.first_watched_at,
     lastWatchedAt: t.last_watched_at,
     trend: t.trend,
+    kind: t.kind,
     monthly: months.map((m) => t.monthly[m] ?? 0),
     channels: t.channels,
     analyzedCount: t.analyzed_count,

@@ -285,6 +285,7 @@ export interface OverviewTopicSummary {
   firstWatchedAt: string | null;
   lastWatchedAt: string | null;
   trend: Trend;
+  kind: 'learn' | 'fun' | null;
   /** Zhlédnutí po měsících, zarovnané s `months`. */
   monthly: number[];
   channels: Array<{ name: string; count: number }>;
@@ -364,6 +365,7 @@ export interface FeedItem {
   thumbnailUrl: string;
   url: string;
   score: number;
+  learning: boolean;
   reasons: string[];
   status: 'new' | 'opened' | 'liked' | 'dismissed';
 }

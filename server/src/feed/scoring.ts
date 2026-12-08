@@ -9,6 +9,8 @@ export interface TasteTopic {
   /** Relativní váha 0–1 (nejsilnější téma = 1). */
   weight: number;
   current: boolean;
+  /** Vzdělávací téma (true), zábava (false), neznámé (null). */
+  learning?: boolean | null;
 }
 
 export interface ChannelTaste {
@@ -58,7 +60,10 @@ export const EXCESS_FULL = 0.12;
 export const WEIGHTS = { interest: 0.45, channel: 0.25, fresh: 0.15, quality: 0.15 } as const;
 
 /** Skóre kandidáta (0–~1,1) a 1–3 lidsky čitelné důvody. */
-export function scoreItem(item: Scorable, ctx: ScoringContext): { score: number; reasons: string[]; parts: Record<string, number> } {
+export function scoreItem(
+  item: Scorable,
+  ctx: ScoringContext,
+): { score: number; reasons: string[]; parts: Record<string, number>; learning: boolean } {
   const vec = item.embedding;
 
   let interest = 0;
@@ -88,15 +93,24 @@ export function scoreItem(item: Scorable, ctx: ScoringContext): { score: number;
   const quality =
     item.like_count !== null && views > 0 ? viewScore * 0.6 + clamp01(item.like_count / views / 0.04) * 0.4 : viewScore;
 
+  // 👍/👎: podobnost k ohodnoceným videím, opět jako přebytek nad průměrem (jinak by
+  // „podobné“ bylo skoro všechno, co uživatel sleduje).
   let feedback = 0;
   let likedMatch = false;
   if (vec) {
-    const likedRel = Math.max(0, ...ctx.liked.map((l) => relevance(dot(vec, l))));
+    const base = ctx.mean ? dot(vec, ctx.mean) : null;
+    const closeness = (other: number[]) => {
+      const sim = dot(vec, other);
+      // Velmi blízká videa (téměř stejné téma) vždy; jinak přebytek nad průměrem.
+      const near = clamp01((sim - 0.85) / 0.1);
+      return base === null ? Math.max(relevance(sim), near) : Math.max(clamp01((sim - base) / (EXCESS_FULL * 1.5)), near);
+    };
+    const likedRel = Math.max(0, ...ctx.liked.map(closeness));
     if (likedRel > 0.7) {
       feedback += 0.12 * likedRel;
       likedMatch = true;
     }
-    const dislikedRel = Math.max(0, ...ctx.disliked.map((d) => relevance(dot(vec, d))));
+    const dislikedRel = Math.max(0, ...ctx.disliked.map(closeness));
     if (dislikedRel > 0.8) feedback -= 0.35 * dislikedRel;
   }
 
@@ -114,7 +128,8 @@ export function scoreItem(item: Scorable, ctx: ScoringContext): { score: number;
   if (bestTopic && interest >= 0.3) reasons.push(`Téma: ${bestTopic.label}${bestTopic.current ? ' (teď)' : ''}`);
   if (likedMatch) reasons.push('Podobné videu, které se ti líbilo');
   if (ageDays !== null && ageDays < 3) reasons.push('Nové');
-  return { score, reasons: reasons.slice(0, 3), parts: { interest, channel, fresh, quality, feedback } };
+  const learning = bestTopic !== null && interest >= 0.2 && bestTopic.learning === true;
+  return { score, reasons: reasons.slice(0, 3), parts: { interest, channel, fresh, quality, feedback }, learning };
 }
 
 /** Výběr s pestrostí: max. `perChannel` videí jednoho kanálu, bez kopií od jiných kanálů. */
@@ -133,6 +148,24 @@ export function diversify<T extends { channel_id: string | null; embedding: numb
     if (item.embedding && out.some((o) => o.channel_id !== item.channel_id && o.embedding && dot(o.embedding, item.embedding!) > 0.97)) continue;
     out.push(item);
     if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return out;
+}
+
+/**
+ * Poměr ve feedu: v každé trojici aspoň jedno vzdělávací video (pokud nějaké zbývá).
+ * Jinak drží pořadí podle skóre.
+ */
+export function withLearningShare<T extends { learning: boolean }>(sorted: T[], every = 3): T[] {
+  const learn = sorted.filter((i) => i.learning);
+  const rest = sorted.filter((i) => !i.learning);
+  const out: T[] = [];
+  let sinceLearning = 0;
+  while (learn.length > 0 || rest.length > 0) {
+    const forced = sinceLearning >= every - 1 && learn.length > 0;
+    const next = forced || rest.length === 0 || (learn.length > 0 && sorted.indexOf(learn[0]!) < sorted.indexOf(rest[0]!)) ? learn.shift()! : rest.shift()!;
+    out.push(next);
+    sinceLearning = next.learning ? 0 : sinceLearning + 1;
   }
   return out;
 }

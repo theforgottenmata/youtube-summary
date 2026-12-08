@@ -50,6 +50,7 @@ export interface OverviewTopicRow {
   first_watched_at: Date | null;
   last_watched_at: Date | null;
   trend: Trend;
+  kind: 'learn' | 'fun' | null;
   monthly: Record<string, number>;
   channels: Array<{ name: string; count: number }>;
   centroid: number[];
@@ -282,7 +283,7 @@ export class OverviewRepository {
     if (!profile) return null;
     const topics = await this.#db.query<Omit<OverviewTopicRow, 'centroid'> & { centroid: string }>(
       `select t.id, t.position, t.label, t.video_count, t.watch_count, t.share, t.first_watched_at, t.last_watched_at,
-              t.trend, t.monthly, t.channels, t.centroid::text as centroid, t.example_video_ids,
+              t.trend, t.kind, t.monthly, t.channels, t.centroid::text as centroid, t.example_video_ids,
               count(v.current_analysis_run_id)::int as analyzed_count,
               count(n.analysis_run_id)::int as notes_count
          from overview_topics t
@@ -295,6 +296,10 @@ export class OverviewRepository {
       [profile.id],
     );
     return { profile, topics: topics.rows.map((t) => ({ ...t, centroid: parseVector(t.centroid) })) };
+  }
+
+  async setTopicKinds(items: Array<{ id: string; kind: 'learn' | 'fun' | null }>): Promise<void> {
+    for (const i of items) await this.#db.query(`update overview_topics set kind = $2 where id = $1`, [i.id, i.kind]);
   }
 
   async findTopic(userId: string, topicId: string): Promise<OverviewTopicRow | null> {

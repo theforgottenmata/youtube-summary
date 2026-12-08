@@ -41,6 +41,7 @@ export interface FeedItemRow {
   embedding: number[] | null;
   score: number;
   score_parts: Record<string, number> | null;
+  learning: boolean;
   reasons: string[];
   status: FeedStatus;
   created_at: Date;
@@ -62,7 +63,7 @@ export interface IntentRow {
 
 const ITEM_COLUMNS = `id, youtube_id, source, title, channel_name, channel_id, description, published_at, duration_s,
   view_count::float8 as view_count, like_count::float8 as like_count, thumbnail_url, embedding::text as embedding,
-  score, score_parts, reasons, status, created_at`;
+  score, score_parts, learning, reasons, status, created_at`;
 
 type RawItem = Omit<FeedItemRow, 'embedding'> & { embedding: string | null };
 const toItem = (r: RawItem): FeedItemRow => ({ ...r, embedding: r.embedding ? parseVector(r.embedding) : null });
@@ -303,11 +304,13 @@ export class FeedRepository {
     };
   }
 
-  async saveScores(items: Array<{ id: string; score: number; reasons: string[]; parts: Record<string, number> }>): Promise<void> {
+  async saveScores(
+    items: Array<{ id: string; score: number; reasons: string[]; parts: Record<string, number>; learning: boolean }>,
+  ): Promise<void> {
     if (items.length === 0) return;
     await this.#db.query(
-      `update feed_items f set score = x.score, reasons = x.reasons, score_parts = x.parts
-         from jsonb_to_recordset($1::jsonb) as x(id uuid, score real, reasons jsonb, parts jsonb) where f.id = x.id`,
+      `update feed_items f set score = x.score, reasons = x.reasons, score_parts = x.parts, learning = x.learning
+         from jsonb_to_recordset($1::jsonb) as x(id uuid, score real, reasons jsonb, parts jsonb, learning boolean) where f.id = x.id`,
       [JSON.stringify(items)],
     );
   }

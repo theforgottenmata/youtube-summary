@@ -13,7 +13,7 @@ import { OverviewRepository } from '../src/overview/overview-repository.ts';
 import { OverviewService } from '../src/overview/overview-service.ts';
 import { channelKeyFromUrl, FeedRepository } from '../src/feed/feed-repository.ts';
 import { FeedService } from '../src/feed/feed-service.ts';
-import { diversify, relevance, scoreItem } from '../src/feed/scoring.ts';
+import { diversify, relevance, scoreItem, withLearningShare } from '../src/feed/scoring.ts';
 import { ImportService } from '../src/import/import-service.ts';
 import { createApp } from '../src/http/app.ts';
 import { ConceptEmbedder, StubAnalyzer } from './helpers.ts';
@@ -219,6 +219,16 @@ test('široké „sběrné“ téma nepřebije konkrétní (přebytek nad prům�
   assert.ok(scoreItem(item, { ...base, mean: null }).reasons.includes('Téma: Zábava'), 'bez průměru vyhraje široké téma');
   const mean = [0.97, 0.14, 0.14, 0.14].map((x) => x / Math.hypot(0.97, 0.14, 0.14, 0.14));
   assert.deepEqual(scoreItem(item, { ...base, mean }).reasons, ['Téma: Lezení']);
+});
+
+test('poměr: v každé trojici aspoň jedno vzdělávací video, jinak pořadí podle skóre', () => {
+  const f = (id: string) => ({ id, learning: false });
+  const l = (id: string) => ({ id, learning: true });
+  const out = withLearningShare([f('f1'), f('f2'), f('f3'), f('f4'), l('L1'), f('f5'), l('L2')]);
+  assert.deepEqual(out.map((x) => x.id), ['f1', 'f2', 'L1', 'f3', 'f4', 'L2', 'f5']);
+  // Vzdělávací videa nahoře zůstávají nahoře; bez vzdělávacích se nic nemění.
+  assert.deepEqual(withLearningShare([l('L1'), l('L2'), f('f1')]).map((x) => x.id), ['L1', 'L2', 'f1']);
+  assert.deepEqual(withLearningShare([f('a'), f('b'), f('c')]).map((x) => x.id), ['a', 'b', 'c']);
 });
 
 describe('feed', () => {

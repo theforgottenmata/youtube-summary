@@ -142,6 +142,11 @@ describe('vývoj zájmu', () => {
       topicTrend(months([['2026-12', 3], ['2026-06', 3], ['2026-03', 3], ['2026-01', 3]]), d('2024-01-01'), d('2026-12-01'), NOW),
       'steady',
     );
+    // Uživatel sleduje celkově 3× víc: téma, jehož podíl se nezměnil, neroste.
+    const topic = months([['2026-10', 6], ['2026-11', 6], ['2026-12', 6], ['2026-01', 2], ['2026-04', 2], ['2025-12', 2]]);
+    const overall = months([['2026-10', 60], ['2026-11', 60], ['2026-12', 60], ['2026-01', 20], ['2026-04', 20], ['2025-12', 20]]);
+    assert.equal(topicTrend(topic, d('2024-01-01'), d('2026-12-01'), NOW), 'rising');
+    assert.equal(topicTrend(topic, d('2024-01-01'), d('2026-12-01'), NOW, overall), 'steady');
   });
 });
 
@@ -169,7 +174,8 @@ describe('dlouhodobý přehled', () => {
   });
 
   test('znalostní karta: ze zápisků, s citacemi; beze změny se nepočítá, po přepočtu témat zůstane', async () => {
-    const { service, overview, bodies } = await setup([modelResponse(CARD), modelResponse(CARD)]);
+    const KINDS = modelResponse({ topics: [{ index: 0, kind: 'learn' }, { index: 1, kind: 'fun' }, { index: 2, kind: 'learn' }] });
+    const { service, overview, bodies } = await setup([KINDS, modelResponse(CARD), modelResponse(CARD), KINDS]);
     await overview.rebuild(USER);
     const climbTopic = (await overview.state(USER)).topics[0]!;
 
@@ -181,9 +187,10 @@ describe('dlouhodobý přehled', () => {
 
     await service.analyze(USER, await videoId('CLIMB000001'));
     await service.whenIdle();
+    assert.equal((await overview.state(USER)).topics[0]!.kind, 'learn', 'druh tématu po přepočtu');
     assert.equal(await overview.refreshCards(USER), 1);
-    assert.equal(bodies.length, 1);
-    const prompt = bodies[0].contents[0].parts[0].text as string;
+    assert.equal(bodies.length, 2);
+    const prompt = bodies[1].contents[0].parts[0].text as string;
     assert.match(prompt, /Téma: Lezení/);
     assert.match(prompt, /\[1\] Trénink prstů/);
     assert.match(prompt, /neanalyzovaných videí/);
@@ -206,14 +213,14 @@ describe('dlouhodobý přehled', () => {
     assert.equal(await overview.refreshCards(USER), 0);
     assert.equal((await overview.topic(USER, climbTopic.id)).card?.outdated, true);
     await overview.refreshCard(USER, climbTopic.id);
-    assert.equal(bodies.length, 2);
+    assert.equal(bodies.length, 3);
 
     // Přepočet témat: karta se přenese na nové téma, model se nevolá.
     await overview.rebuild(USER);
     const newClimb = (await overview.state(USER)).topics[0]!;
     assert.notEqual(newClimb.id, climbTopic.id);
     assert.equal(newClimb.card?.overview, CARD.overview);
-    assert.equal(bodies.length, 2);
+    assert.equal(bodies.length, 4, 'jen rozdělení témat, karta se nepočítá');
   });
 
   test('video analyzované po přepočtu se přiřadí k tématu', async () => {
