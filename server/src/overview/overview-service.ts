@@ -22,14 +22,14 @@ import type {
 const DAY = 86_400_000;
 /** Shlukuje se nejvýš tolik videí (podle počtu zhlédnutí); ostatní se ke středům jen přiřadí. */
 const MAX_CLUSTER_VIDEOS = 4000;
-const MAX_TOPICS = 20;
+const MAX_TOPICS = 24;
 const MIN_SHARE = 0.01;
 const MIN_VIDEOS_PER_TOPIC = 5;
 const MIN_VIDEOS = 30;
 /** Analyzované video mimo historii patří k tématu jen při dostatečné podobnosti. */
 const MIN_OUTSIDE_SIMILARITY = 0.6;
-/** Nové téma převezme název a druh starého, když se jejich středy takhle podobají. */
-const CARRY_OVER_SIMILARITY = 0.85;
+/** Nové téma převezme název a druh starého, když mají takhle velký podíl společných videí (Jaccard). */
+const CARRY_OVER_OVERLAP = 0.5;
 /** Odlehlá videa: podobnost se středem tématu pod mediánem o víc než tolik robustních odchylek. */
 const OUTLIER_DEVIATIONS = 2.5;
 const OUTLIER_MIN_MEMBERS = 20;
@@ -102,7 +102,8 @@ interface Cluster {
 export function clusterHistory(videos: WatchedVideo[]): Cluster[] {
   const weights = videos.map((v) => 1 + Math.log1p(v.watch_count));
   const order = videos.map((_, i) => i).sort((a, b) => weights[b]! - weights[a]!).slice(0, MAX_CLUSTER_VIDEOS);
-  const k = Math.max(4, Math.min(24, Math.round(Math.sqrt(order.length / 10))));
+  // Víc menších shluků: velké směsi nesouvisejících videí se rozpadnou; stejně pojmenované se pak sloučí.
+  const k = Math.max(4, Math.min(36, Math.round(Math.sqrt(order.length / 3))));
   const { centroids } = sphericalKMeans(
     order.map((i) => videos[i]!.embedding),
     order.map((i) => weights[i]!),
@@ -188,18 +189,22 @@ export function outlierIndexes(similarities: number[]): Set<number> {
 }
 
 /**
- * Párování nových témat se starými podle podobnosti středů (každé staré nejvýš jednou,
- * nejpodobnější páry první). Vrací pro každé nové téma index starého, nebo -1.
+ * Párování nových témat se starými podle společných videí (Jaccard), každé staré nejvýš jednou,
+ * nejpodobnější páry první. Nezávisí na embeddingu, takže přežije i jeho změnu.
+ * Vrací pro každé nové téma index starého, nebo -1.
  */
-export function matchPreviousTopics(current: number[][], previous: number[][], minSimilarity = CARRY_OVER_SIMILARITY): number[] {
-  const pairs: Array<{ i: number; j: number; sim: number }> = [];
+export function matchPreviousTopics(current: Array<Set<string>>, previous: Array<Set<string>>, minOverlap = CARRY_OVER_OVERLAP): number[] {
+  const pairs: Array<{ i: number; j: number; score: number }> = [];
   current.forEach((c, i) =>
     previous.forEach((p, j) => {
-      const sim = dot(c, p);
-      if (sim >= minSimilarity) pairs.push({ i, j, sim });
+      let both = 0;
+      for (const id of c) if (p.has(id)) both++;
+      const union = c.size + p.size - both;
+      const score = union > 0 ? both / union : 0;
+      if (score >= minOverlap) pairs.push({ i, j, score });
     }),
   );
-  pairs.sort((a, b) => b.sim - a.sim);
+  pairs.sort((a, b) => b.score - a.score);
   const result = current.map(() => -1);
   const used = new Set<number>();
   for (const { i, j } of pairs) {
@@ -388,12 +393,12 @@ export class OverviewService {
   }
 
   /** Přepočet témat z celé historie. Souběžná volání sdílí jeden běh. */
-  rebuild(userId: string): Promise<number> {
+  rebuild(userId: string, options: { rename?: boolean } = {}): Promise<number> {
     if (this.#rebuilding) return this.#rebuilding;
     this.#rebuilding = (async () => {
       try {
         await this.#prepare();
-        const count = await this.#build(userId);
+        const count = await this.#build(userId, options);
         this.lastError = null;
         return count;
       } catch (error) {
@@ -406,7 +411,8 @@ export class OverviewService {
     return this.#rebuilding;
   }
 
-  async #build(userId: string): Promise<number> {
+  /** rename: témata pojmenovat znovu (nepřebírat názvy a druhy z minula). */
+  async #build(userId: string, options: { rename?: boolean } = {}): Promise<number> {
     const model = this.#model;
     if (!model) throw new OverviewError('EMBEDDINGS_NOT_CONFIGURED', 'Přehled potřebuje embeddingy: chybí GEMINI_API_KEY, nebo je EMBEDDING_MODEL=off.', 503);
     const now = this.#now();
@@ -478,10 +484,11 @@ export class OverviewService {
       .slice(0, MAX_TOPICS);
 
     // Stabilita: téma, které se od minula nezměnilo, si nechá název i druh (učení/zábava).
-    const previous = (await this.#repo.latestProfile(userId))?.topics ?? [];
+    const previous = options.rename ? [] : ((await this.#repo.latestProfile(userId))?.topics ?? []);
+    const previousMembers = await this.#repo.topicMemberIds(previous.map((t) => t.id));
     const match = matchPreviousTopics(
-      topics.map((t) => t.centroid),
-      previous.map((t) => t.centroid),
+      topics.map((t) => new Set(t.memberSims.map((m) => m.videoId))),
+      previous.map((t) => previousMembers.get(t.id) ?? new Set<string>()),
     );
     const carried = topics.map((t, i) => {
       const prev = match[i]! >= 0 ? previous[match[i]!]! : null;

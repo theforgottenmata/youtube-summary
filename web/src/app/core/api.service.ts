@@ -169,8 +169,8 @@ export class ApiService {
     return firstValueFrom(this.#http.get<OverviewState>('/api/overview'));
   }
 
-  refreshOverview(): Promise<{ topics: number; state: OverviewState }> {
-    return firstValueFrom(this.#http.post<{ topics: number; state: OverviewState }>('/api/overview/refresh', {}));
+  refreshOverview(rename = false): Promise<{ topics: number; state: OverviewState }> {
+    return firstValueFrom(this.#http.post<{ topics: number; state: OverviewState }>(`/api/overview/refresh${rename ? '?rename=1' : ''}`, {}));
   }
 
   overviewTopic(id: string): Promise<OverviewTopicDetail> {

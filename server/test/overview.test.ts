@@ -158,13 +158,13 @@ describe('stabilita a čistota témat', () => {
     assert.equal(outlierIndexes([...sims.slice(0, 10), 0.1]).size, 0, 'pod 20 videí se neprořezává');
   });
 
-  test('párování se starými tématy: nejpodobnější páry, každé staré jen jednou', () => {
-    const a = [1, 0, 0];
-    const b = [0, 1, 0];
-    const ab = [Math.SQRT1_2, Math.SQRT1_2, 0];
-    assert.deepEqual(matchPreviousTopics([b, a, [0, 0, 1]], [a, b]), [1, 0, -1]);
-    assert.deepEqual(matchPreviousTopics([a, [0.99, 0.141, 0]], [a]), [0, -1], 'staré téma převezme jen nejpodobnější nové');
-    assert.deepEqual(matchPreviousTopics([ab], [a]), [-1], 'pod prahem se nepřebírá');
+  test('párování se starými tématy: podle společných videí, každé staré jen jednou', () => {
+    const set = (...ids: string[]) => new Set(ids);
+    const a = set('1', '2', '3', '4');
+    const b = set('5', '6', '7', '8');
+    assert.deepEqual(matchPreviousTopics([set('5', '6', '7'), set('1', '2', '3', '4'), set('9')], [a, b]), [1, 0, -1]);
+    assert.deepEqual(matchPreviousTopics([set('1', '2', '3', '4'), set('1', '2', '3')], [a]), [0, -1], 'staré téma převezme jen nejpodobnější nové');
+    assert.deepEqual(matchPreviousTopics([set('1', '2', '5', '6', '9', '10')], [a]), [-1], 'směs s malým podílem starých videí název nepřebírá');
   });
 
   test('přepočet: téma si nechá název i druh, i když model navrhne jiný', async () => {
@@ -190,6 +190,10 @@ describe('stabilita a čistota témat', () => {
     assert.deepEqual(second.map((t) => t.label), first.map((t) => t.label), 'názvy zůstaly');
     assert.deepEqual(second.map((t) => t.kind), ['learn', 'fun', 'learn'], 'druhy zůstaly bez nového volání modelu');
     assert.equal(bodies.length, 2);
+
+    // Ruční „pojmenovat znovu“: názvy od modelu.
+    await again.rebuild(USER, { rename: true });
+    assert.ok((await again.state(USER)).topics.every((t) => t.label.endsWith('(nově)')));
   });
 });
 

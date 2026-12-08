@@ -94,6 +94,9 @@ export function year(date: string | null): string {
           @if (unassigned(s); as n) { {{ num(n) }} videí nespadá do žádného tématu (ojedinělá nebo jiná než ostatní). }
           Přepočítáno {{ date(s.profile.createdAt) }}.
           <button class="link" type="button" (click)="refresh()" [disabled]="busy() || s.running">{{ busy() || s.running ? 'Počítám…' : 'Přepočítat teď' }}</button>
+          @if (!busy() && !s.running) {
+            · <button class="link" type="button" (click)="refresh(true)" title="Témata se při přepočtu drží svých názvů; tohle je nechá pojmenovat úplně znovu">Pojmenovat znovu</button>
+          }
         </p>
       }
     } @else if (!error()) {
@@ -151,11 +154,11 @@ export class OverviewPage {
     return new Date(value).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
-  protected async refresh(): Promise<void> {
+  protected async refresh(rename = false): Promise<void> {
     this.busy.set(true);
     this.error.set(null);
     try {
-      this.state.set((await this.#api.refreshOverview()).state);
+      this.state.set((await this.#api.refreshOverview(rename)).state);
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

@@ -403,6 +403,18 @@ export class OverviewRepository {
   }
 
   /** Zhlédnutá videa tématu (volitelně jen podtématu), nejsledovanější a nejnovější napřed. */
+  /** Videa jednotlivých témat (pro porovnání s novým přepočtem). */
+  async topicMemberIds(topicIds: string[]): Promise<Map<string, Set<string>>> {
+    const out = new Map<string, Set<string>>(topicIds.map((id) => [id, new Set<string>()]));
+    if (topicIds.length === 0) return out;
+    const { rows } = await this.#db.query<{ topic_id: string; video_id: string }>(
+      `select topic_id, video_id from overview_topic_videos where topic_id = any($1::uuid[])`,
+      [topicIds],
+    );
+    for (const r of rows) out.get(r.topic_id)?.add(r.video_id);
+    return out;
+  }
+
   async topicWatchedVideos(
     userId: string,
     topicId: string,

@@ -417,7 +417,7 @@ export function createApp(options: AppOptions): Server {
       if (!overview) throw new HttpError(503, 'OVERVIEW_NOT_CONFIGURED', 'Přehled není na serveru zapnutý.');
       if (method === 'GET' && path === '/api/overview') return send(res, 200, await overview.state(userId));
       if (method === 'POST' && path === '/api/overview/refresh') {
-        const topics = await overview.rebuild(userId);
+        const topics = await overview.rebuild(userId, { rename: url.searchParams.get('rename') === '1' });
         return send(res, 200, { topics, state: await overview.state(userId) });
       }
       if (method === 'GET' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})$`)))) {
