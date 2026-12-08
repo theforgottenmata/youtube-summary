@@ -19,6 +19,8 @@ import { GeminiTopicLabeler } from './discover/labeler.ts';
 import { YouTubeClient } from './discover/youtube.ts';
 import { NotesService } from './notes/notes-service.ts';
 import { AskService } from './ask/ask-service.ts';
+import { OverviewRepository } from './overview/overview-repository.ts';
+import { OverviewService } from './overview/overview-service.ts';
 
 const config = loadConfig();
 const db = await openDatabaseOrExit(config.dataDir);
@@ -64,10 +66,13 @@ const notes = analyzer instanceof GeminiClient
     })
   : null;
 
+let overview: OverviewService | null = null;
 const service = new ImportService({
   onSegmentsChanged: () => {
     indexer?.schedule();
     notes?.schedule();
+    // Nový zápisek → karta tématu (po doplnění embeddingu názvu a zápisku).
+    void Promise.all([indexer?.whenIdle(), notes?.whenIdle()]).then(() => overview?.scheduleCards(config.userId));
   },
   repository,
   analyzer,
@@ -109,9 +114,24 @@ const discover = new DiscoverService({
   log: (message, details) => console.log(`[objevuj] ${message}`, details ? JSON.stringify(details) : ''),
 });
 
+overview = new OverviewService({
+  overview: new OverviewRepository(db),
+  embeddingModel: embedder?.model ?? null,
+  labeler: analyzer instanceof GeminiClient ? new GeminiTopicLabeler(analyzer) : null,
+  client: analyzer instanceof GeminiClient ? analyzer : null,
+  analyze: analyzer ? (userId, videoId) => service.analyze(userId, videoId, { trigger: 'manual' }) : null,
+  prepare: async () => {
+    if (!indexer) return;
+    indexer.schedule();
+    await indexer.whenIdle();
+  },
+  log: (message, details) => console.log(`[přehled] ${message}`, details ? JSON.stringify(details) : ''),
+});
+
 const search = new SearchService({ repository, embedder });
 const server = createApp({
   discover,
+  overview,
   ask: new AskService({ repository, search, client: analyzer instanceof GeminiClient ? analyzer : null }),
   onHistoryImported: () => indexer?.schedule(),
   service,
@@ -132,10 +152,15 @@ if (indexer) {
   // Po doplnění embeddingů jednou denně obnovit profil zájmů a doporučení.
   indexTimer = setInterval(() => {
     indexer.schedule();
-    void indexer.whenIdle().then(() => discover.refreshIfStale(config.userId));
+    void indexer
+      .whenIdle()
+      .then(() => discover.refreshIfStale(config.userId))
+      .then(() => overview?.refreshIfStale(config.userId));
   // (každých 10 min: doplnit embeddingy; profil se obnoví po nových zhlédnutích, max. po 6 h)
   }, 10 * 60_000);
   indexTimer.unref();
+  // Přehled: po startu (a doplnění embeddingů a zápisků) přepočet, je-li potřeba, a karty.
+  void Promise.all([indexer.whenIdle(), notes?.whenIdle()]).then(() => overview?.refreshIfStale(config.userId));
 }
 
 // Plánovač: kontrola exportu a automatická analýza nových videí. Neběží souběžně sám se sebou.

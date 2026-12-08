@@ -3,6 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type {
   Ask,
+  OverviewState,
+  OverviewTopicDetail,
   ApiConfig,
   ImportResponse,
   DiscoverState,
@@ -101,6 +103,26 @@ export class ApiService {
 
   analyzeRecommendation(id: string): Promise<ImportResponse> {
     return firstValueFrom(this.#http.post<ImportResponse>(`/api/discover/recommendations/${encodeURIComponent(id)}/analyze`, {}));
+  }
+
+  overview(): Promise<OverviewState> {
+    return firstValueFrom(this.#http.get<OverviewState>('/api/overview'));
+  }
+
+  refreshOverview(): Promise<{ topics: number; state: OverviewState }> {
+    return firstValueFrom(this.#http.post<{ topics: number; state: OverviewState }>('/api/overview/refresh', {}));
+  }
+
+  overviewTopic(id: string): Promise<OverviewTopicDetail> {
+    return firstValueFrom(this.#http.get<OverviewTopicDetail>(`/api/overview/topics/${encodeURIComponent(id)}`));
+  }
+
+  refreshCard(id: string): Promise<OverviewTopicDetail> {
+    return firstValueFrom(this.#http.post<OverviewTopicDetail>(`/api/overview/topics/${encodeURIComponent(id)}/card`, {}));
+  }
+
+  fillTopic(id: string, count: number): Promise<{ started: number; videoIds: string[] }> {
+    return firstValueFrom(this.#http.post<{ started: number; videoIds: string[] }>(`/api/overview/topics/${encodeURIComponent(id)}/fill`, { count }));
   }
 
   ask(question: string): Promise<{ ask: Ask }> {

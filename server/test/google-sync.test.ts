@@ -179,6 +179,8 @@ describe('připojení účtu Google', () => {
     // Za limitem se nic nespustí; po 24 h doběhne zbytek (ne staré video).
     clock.now = new Date('2026-12-06T10:30:00Z');
     assert.equal((await sync.sync(USER)).autoStarted, 0);
+    // Běhy mají čas z databáze (skutečný), test běží na falešných hodinách: srovnat.
+    await db.query(`update analysis_runs set created_at = '2026-12-06T10:05:00Z'`);
     clock.now = new Date('2026-12-07T10:30:00Z');
     google.archiveState = 'IN_PROGRESS';
     const next = await sync.sync(USER);

@@ -273,3 +273,80 @@ export interface Ask {
   sources: AskSource[];
   createdAt: string;
 }
+
+export type Trend = 'new' | 'rising' | 'steady' | 'fading' | 'dormant';
+
+export interface OverviewTopicSummary {
+  id: string;
+  label: string;
+  videoCount: number;
+  watchCount: number;
+  share: number;
+  firstWatchedAt: string | null;
+  lastWatchedAt: string | null;
+  trend: Trend;
+  /** Zhlédnutí po měsících, zarovnané s `months`. */
+  monthly: number[];
+  channels: Array<{ name: string; count: number }>;
+  analyzedCount: number;
+  notesCount: number;
+}
+
+export interface OverviewState {
+  configured: { embeddings: boolean; cards: boolean };
+  running: boolean;
+  lastError: string | null;
+  profile: {
+    createdAt: string;
+    videosUsed: number;
+    watchesUsed: number;
+    firstWatchedAt: string | null;
+    lastWatchedAt: string | null;
+    labeledBy: string;
+  } | null;
+  months: string[];
+  topics: Array<
+    OverviewTopicSummary & {
+      examples: Array<{ videoId: string; title: string | null }>;
+      card: { overview: string; createdAt: string; notesUsed: number } | null;
+    }
+  >;
+}
+
+export interface CardItem {
+  text: string;
+  sources: number[];
+}
+
+export interface CardSource {
+  n: number;
+  videoId: string;
+  youtubeId: string;
+  title: string | null;
+  channelName: string | null;
+  startS: number | null;
+  text: string;
+}
+
+export interface KnowledgeCard {
+  overview: string;
+  principles: CardItem[];
+  actions: CardItem[];
+  disagreements: CardItem[];
+  gaps: string[];
+  sources: CardSource[];
+  notesUsed: number;
+  createdAt: string;
+  outdated: boolean;
+}
+
+export interface OverviewTopicDetail {
+  topic: OverviewTopicSummary & { examples: Array<{ videoId: string; title: string | null; channelName: string | null }> };
+  months: string[];
+  card: KnowledgeCard | null;
+  cardsConfigured: boolean;
+  minNotes: number;
+  analyzed: Array<{ videoId: string; youtubeId: string; title: string | null; channelName: string | null; hasNote: boolean }>;
+  candidates: Array<{ videoId: string; youtubeId: string; title: string | null; channelName: string | null; watchCount: number; lastWatchedAt: string | null }>;
+  fill: { max: number; averageTokens: number | null; configured: boolean };
+}

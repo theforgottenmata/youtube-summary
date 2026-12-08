@@ -79,6 +79,14 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
 - Starší běhy (v1) se znovu nepouštějí: znovupoužití běhu ignoruje verzi zadání. `NotesService` dopočítá zápisek z uložených (i opravených) segmentů textovým voláním (`note-from-segments-v1`).
 - `POST /api/ask`: `SearchService` (hybridní) → max. 12 segmentů jako číslované zdroje → `generateContent` se schématem `{answer, coverage, disagreements}`. Zdroje jsou v zadání označené jako data, ne pokyny; citace mimo rozsah se odstraní. Bez zdrojů se model nevolá. Uloženo v `asks` (`GET /api/ask` = historie).
 
+## Přehled (dlouhodobá témata a znalostní karty)
+
+- `OverviewService.rebuild`: celá historie (embeddingy názvů) → vážené sférické k-means nad max. 4 000 nejsledovanějšími videi (k = √(n/10), 4–24), pak přiřazení všech videí → pojmenování (`GeminiTopicLabeler`) → sloučení stejných názvů → témata s podílem ≥ 1 % a ≥ 5 videi, max. 20. Ukládá `overview_profiles`, `overview_topics` (měsíční počty, kanály, vývoj) a `overview_topic_videos`.
+- Vývoj (`topicTrend`): poslední 3 měsíce proti průměrnému čtvrtletí předchozích 12 měsíců; nové = začátek v posledních 90 dnech, spí = rok nic.
+- Analyzovaná videa mimo historii a videa analyzovaná po přepočtu se k tématu přiřadí podle podobnosti (≥ 0,6).
+- Karta (`knowledge_cards`): max. 25 zápisků tématu jako číslované podklady + názvy neanalyzovaných videí (pro mezery) → `generateContent` se schématem. Otisk zápisků (`notes_hash`) určuje, zda je karta zastaralá; automaticky nejvýš 1× denně. Při přepočtu témat se karta přenese na téma s podobností středů ≥ 0,85.
+- Plánovač: každých 10 min `refreshIfStale` (přepočet po 7 dnech a nových zhlédnutích, jinak jen karty); po nové analýze se karty naplánují.
+
 ## Objevuj (profil zájmů a doporučení)
 
 ```

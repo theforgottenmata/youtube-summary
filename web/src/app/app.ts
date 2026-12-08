@@ -13,6 +13,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
       </a>
       <nav aria-label="Hlavní navigace">
         <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Knihovna</a>
+        <a routerLink="/overview" routerLinkActive="active">Přehled</a>
         <a routerLink="/discover" routerLinkActive="active">Objevuj</a>
         <a routerLink="/search" routerLinkActive="active">Hledat a ptát se</a>
       </nav>
@@ -39,6 +40,12 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
     }
     nav a:hover { color: var(--fg); background: var(--surface-2); }
     nav a.active { color: var(--fg); background: var(--surface-2); }
+    nav a { white-space: nowrap; }
+    @media (max-width: 640px) {
+      .topbar { flex-wrap: wrap; row-gap: 0.375rem; }
+      nav { width: 100%; overflow-x: auto; scrollbar-width: none; margin: 0 -0.5rem; }
+      nav a { padding: 0.375rem 0.5rem; }
+    }
     main { max-width: 860px; margin: 0 auto; padding: clamp(1rem, 4vw, 2rem); }
   `,
 })

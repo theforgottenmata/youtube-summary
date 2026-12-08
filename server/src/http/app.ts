@@ -18,6 +18,7 @@ import type { LiveWatchService } from '../live/live-watch.ts';
 import { SearchService } from '../search/search-service.ts';
 import { DiscoverError, type DiscoverService } from '../discover/discover-service.ts';
 import { AskError, type AskService } from '../ask/ask-service.ts';
+import { OverviewError, type OverviewService } from '../overview/overview-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
 export interface AppOptions {
@@ -29,6 +30,8 @@ export interface AppOptions {
   search?: SearchService | null;
   /** Objevuj: profil zájmů a doporučení nových videí. */
   discover?: DiscoverService | null;
+  /** Dlouhodobý přehled a znalostní karty. */
+  overview?: OverviewService | null;
   /** Otázky nad knihovnou. */
   ask?: AskService | null;
   /** Po importu historie (např. dopočítat embeddingy názvů). */
@@ -362,6 +365,28 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if (path.startsWith('/api/overview')) {
+      const overview = options.overview;
+      if (!overview) throw new HttpError(503, 'OVERVIEW_NOT_CONFIGURED', 'Přehled není na serveru zapnutý.');
+      if (method === 'GET' && path === '/api/overview') return send(res, 200, await overview.state(userId));
+      if (method === 'POST' && path === '/api/overview/refresh') {
+        const topics = await overview.rebuild(userId);
+        return send(res, 200, { topics, state: await overview.state(userId) });
+      }
+      if (method === 'GET' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})$`)))) {
+        return send(res, 200, await overview.topic(userId, match[1]!));
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})/card$`)))) {
+        await overview.refreshCard(userId, match[1]!);
+        return send(res, 200, await overview.topic(userId, match[1]!));
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})/fill$`)))) {
+        const body = (await readJson(req)) as { count?: unknown } | null;
+        const result = await overview.fill(userId, match[1]!, body?.count);
+        return send(res, 202, result);
+      }
+    }
+
     if (path.startsWith('/api/discover')) {
       const discover = options.discover;
       if (!discover) throw new HttpError(503, 'DISCOVER_NOT_CONFIGURED', 'Objevuj není na serveru zapnuté.');
@@ -566,7 +591,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

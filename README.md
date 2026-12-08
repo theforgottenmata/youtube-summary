@@ -70,6 +70,14 @@ Každá analýza teď vrací i **zápisek**: shrnutí jednou větou, 3–5 hlavn
 
 Na stránce **Hledat a ptát se** napiš otázku a dej **Zeptat se**: server najde nejbližší pasáže ze všech analyzovaných videí a model z nich složí odpověď s odkazy [n] na konkrétní místa ve videích. Ukáže i, kde se videa neshodnou, a řekne, když knihovna na otázku neodpovídá. Odpověď vychází jen z tvých videí; poslední otázky zůstávají uložené.
 
+## Můj přehled: dlouhodobá témata a znalostní karty
+
+Stránka **Přehled** ukazuje, čemu se dlouhodobě věnuješ podle celé historie sledování (bez YouTube Music): témata, jejich podíl na sledování, od kdy je sleduješ, hlavní kanály a sloupcový graf zhlédnutí po měsících. U každého tématu je štítek vývoje (nové, roste, stálé, slábne, spí). Témata vycházejí z embeddingů názvů, takže stojí jen jedno levné volání na pojmenování. Přepočítávají se samy jednou týdně, když přibyla zhlédnutí, nebo ručně tlačítkem „Přepočítat teď“.
+
+V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, co vyzkoušet, kde se autoři rozcházejí a co v tématu sleduješ, ale ještě nemáš v zápiscích. Každý bod má odkazy [n] na místo ve videu. Karta vzniká ze zápisků analyzovaných videí tématu, nejméně ze dvou. Sama se aktualizuje nejvýš jednou denně, když přibyly zápisky, ručně kdykoli. Při přepočtu témat se karta přenese na nejpodobnější nové téma a znovu se nepočítá.
+
+**Doplnit znalosti** analyzuje 1–5 zhlédnutých, ale neanalyzovaných videí tématu (nejdřív ta, ke kterým ses vracel). Spustí se jen kliknutím a předem ukáže odhad tokenů podle tvých dosavadních analýz.
+
 ## Objevuj: témata a doporučení nových videí
 
 Stránka **Objevuj** sestaví z toho, co sleduješ teď (posledních 30 dní, `DISCOVER_WINDOW_DAYS`; při málo videích 90 dní, pak celá historie), tvoje témata zájmu (embeddingy názvů všech zhlédnutých videí → shluky → pojmenování přes Gemini) a ukáže, kolik sledování které téma tvoří a jestli je teď aktuální. Ke každému tématu najde přes YouTube Data API nová videa, která jsi ještě neviděl, seřadí je podle shody s tématem a ukáže, kterému zhlédnutému videu se podobají. Analyzuje se jen to, na co klikneš (**Analyzovat**); **Nezajímá mě** video skryje natrvalo. Obnovuje se samo, když přibydou zhlédnutí (nejdřív po 6 hodinách, tedy max. ~4× denně), jinak jednou denně.
