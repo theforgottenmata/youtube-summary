@@ -314,12 +314,13 @@ function arcPath(cx: number, cy: number, radius: number, from: number, to: numbe
     .node.selected .label, .node.hovered .label { fill: var(--fg); font-weight: 650; }
 
     .tip {
-      position: absolute; transform: translate(-50%, calc(-100% - 14px)); pointer-events: none; z-index: 2;
+      position: absolute; translate: -50% calc(-100% - 14px); pointer-events: none; z-index: 2;
       display: grid; gap: 0.2rem; width: max-content; max-width: 18rem; padding: 0.6rem 0.75rem; line-height: 1.35;
       background: color-mix(in srgb, var(--surface) 92%, transparent); backdrop-filter: blur(10px);
       border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
-      animation: fade-up 160ms var(--ease);
+      animation: tip-in 160ms var(--ease);
     }
+    @keyframes tip-in { from { opacity: 0; } }
     .tip-title { display: flex; align-items: center; gap: 0.45rem; font-weight: 650; }
     .tip-meta { color: var(--muted); font-variant-numeric: tabular-nums; }
     .tip-subs { color: var(--fg-2); font-size: 0.75rem; }
