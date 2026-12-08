@@ -90,6 +90,10 @@ V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, 
 
 **Doplnit znalosti** analyzuje 1–5 zhlédnutých, ale neanalyzovaných videí tématu (nejdřív ta, ke kterým ses vracel). Spustí se jen kliknutím a předem ukáže odhad tokenů podle tvých dosavadních analýz.
 
+## Mapa témat
+
+Pavučina tvých témat z Přehledu: velikost bubliny je podíl na sledování, barva učení/zábava, čáry spojují příbuzná témata (podobnost středů, každé téma ke 2 nejbližším). Klik na téma ukáže podíl, vývoj, podtémata a souvislosti; druhý klik otevře stránku tématu. Větší témata (od 30 videí) se při přepočtu Přehledu rozdělí na 2–6 podtémat (shlukování uvnitř tématu, názvy jedním voláním modelu). Stránka tématu má filtr podle podtématu, **všechna zhlédnutá videa** tématu a **doporučená videa** (z feedu podle shody s tématem; „Najít další na YouTube“ spustí jedno hledání, nejvýš jednou za hodinu na téma).
+
 ## Objevuj: témata a doporučení nových videí
 
 Stránka **Objevuj** sestaví z toho, co sleduješ teď (posledních 30 dní, `DISCOVER_WINDOW_DAYS`; při málo videích 90 dní, pak celá historie), tvoje témata zájmu (embeddingy názvů všech zhlédnutých videí → shluky → pojmenování přes Gemini) a ukáže, kolik sledování které téma tvoří a jestli je teď aktuální. Ke každému tématu najde přes YouTube Data API nová videa, která jsi ještě neviděl, seřadí je podle shody s tématem a ukáže, kterému zhlédnutému videu se podobají. Analyzuje se jen to, na co klikneš (**Analyzovat**); **Nezajímá mě** video skryje natrvalo. Obnovuje se samo, když přibydou zhlédnutí (nejdřív po 6 hodinách, tedy max. ~4× denně), jinak jednou denně.

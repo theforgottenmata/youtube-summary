@@ -9,7 +9,7 @@ import { extractModelOutput } from '../gemini/response.ts';
 import type { OverviewRepository } from '../overview/overview-repository.ts';
 import { candidateText, type FeedCandidate, type FeedItemRow, type FeedRepository, type IntentRow, type LearningGoalRow, type TopicQueryRow } from './feed-repository.ts';
 import { generateTopicQueries } from './topic-queries.ts';
-import { DEFAULT_LEARN_SHARE, diversify, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
+import { DEFAULT_LEARN_SHARE, EXCESS_FULL, diversify, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -301,6 +301,73 @@ export class FeedService {
       await this.#repo.markTopicSearched(userId, label, query, now, accepted.length);
     }
     return plan.length;
+  }
+
+  // --- doporučení k tématu (mapa, stránka tématu) ------------------------------------
+
+  /**
+   * Videa z feedu, která sedí k tématu (přebytek podobnosti nad průměrným sledováním, jako zájem ve skóre),
+   * řazená 0,7 × shoda + 0,3 × osobní skóre. S `search` nejdřív jedno hledání na YouTube (100 jednotek).
+   */
+  async forTopic(userId: string, target: TopicTarget, options: { search?: boolean; limit?: number } = {}) {
+    const embedder = this.#requireEmbedder();
+    let searched: { query: string; added: number } | null = null;
+    let note: string | null = null;
+    if (options.search) {
+      const youtube = this.#youtube;
+      if (!youtube) throw new FeedError('YOUTUBE_NOT_CONFIGURED', 'Hledání potřebuje YOUTUBE_API_KEY v prostředí serveru.', 503);
+      const result = await this.#searchTopic(userId, youtube, target);
+      if (result) {
+        searched = result;
+        await this.#embedMissing(userId, embedder);
+        await this.rescore(userId);
+      } else {
+        note = 'K tomuto tématu se hledalo před chvílí; zkus to později.';
+      }
+    }
+    const ctx = await this.#context(userId);
+    const limit = Math.max(1, Math.min(30, options.limit ?? 12));
+    const items = (await this.#repo.activeItems(userId))
+      .filter((i) => i.embedding)
+      .map((i) => ({ i, fit: topicFit(i.embedding!, target.centroid, ctx.mean) }))
+      .filter((x) => x.fit >= 0.25)
+      .sort((a, b) => 0.7 * b.fit + 0.3 * b.i.score - (0.7 * a.fit + 0.3 * a.i.score));
+    return {
+      label: target.label,
+      searchConfigured: this.#youtube !== null,
+      searched,
+      note,
+      items: diversify(items.map((x) => x.i), limit).map(itemDto),
+    };
+  }
+
+  /** Jedno hledání pro téma: dotazy navrhne model (jednou), pak nejdéle nepoužitý; nejvýš jednou za hodinu. */
+  async #searchTopic(userId: string, youtube: YouTubeClient, target: TopicTarget): Promise<{ query: string; added: number } | null> {
+    const now = this.#now();
+    let rows = (await this.#repo.topicQueries(userId)).filter((r) => r.topic_label === target.label);
+    if (rows.length === 0) {
+      let queries = [target.label];
+      if (this.#client) {
+        try {
+          queries = (await generateTopicQueries(this.#client, [{ label: target.label, examples: target.examples }]))[0]!;
+        } catch (error) {
+          this.#log('Dotazy pro téma se nepodařilo navrhnout', { error: String(error) });
+        }
+      }
+      await this.#repo.saveTopicQueries(userId, target.label, queries);
+      rows = (await this.#repo.topicQueries(userId)).filter((r) => r.topic_label === target.label);
+    }
+    const last = Math.max(-Infinity, ...rows.map((r) => r.last_searched_at?.getTime() ?? -Infinity));
+    if (now.getTime() - last < HOUR) return null;
+    const row = [...rows].sort((a, b) => (a.last_searched_at?.getTime() ?? -Infinity) - (b.last_searched_at?.getTime() ?? -Infinity))[0]!;
+    const ids = await youtube.search(row.query, { maxResults: 15, publishedAfter: new Date(now.getTime() - TOPIC_MAX_AGE_DAYS * DAY) });
+    const [excluded, existing] = await Promise.all([this.#repo.excludedYoutubeIds(userId, ids), this.#repo.existingYoutubeIds(userId, ids)]);
+    const fresh = ids.filter((id) => !excluded.has(id) && !existing.has(id));
+    const details = fresh.length > 0 ? await youtube.videos(fresh) : [];
+    const accepted = details.filter((v) => acceptable(v) && (v.viewCount ?? 0) >= TOPIC_MIN_VIEWS);
+    await this.#repo.upsertItems(userId, accepted.map((v) => toCandidate(v, 'topic')));
+    await this.#repo.markTopicSearched(userId, target.label, row.query, now, accepted.length);
+    return { query: row.query, added: accepted.length };
   }
 
   // --- nastavení ----------------------------------------------------------------------
@@ -659,6 +726,19 @@ export class FeedService {
     if (!this.#embedder) throw new FeedError('EMBEDDINGS_NOT_CONFIGURED', 'Feed potřebuje embeddingy: chybí GEMINI_API_KEY, nebo je EMBEDDING_MODEL=off.', 503);
     return this.#embedder;
   }
+}
+
+export interface TopicTarget {
+  label: string;
+  centroid: number[];
+  examples: string[];
+}
+
+/** Shoda videa s tématem: přebytek podobnosti nad průměrným sledováním (široká témata nepřebijí konkrétní). */
+export function topicFit(embedding: number[], centroid: number[], mean: number[] | null): number {
+  const sim = dot(embedding, centroid);
+  const base = mean ? dot(embedding, mean) : 0.55;
+  return Math.max(0, Math.min(1, (sim - base) / EXCESS_FULL)) * Math.min(1, relevance(sim) * 2);
 }
 
 export interface FeedRefreshResult {

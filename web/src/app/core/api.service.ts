@@ -5,6 +5,8 @@ import type {
   Ask,
   FeedState,
   FeedSettings,
+  TopicRecommendations,
+  TopicVideos,
   Intent,
   OverviewState,
   OverviewTopicDetail,
@@ -130,6 +132,21 @@ export class ApiService {
 
   deleteLearningGoal(id: string): Promise<FeedSettings> {
     return firstValueFrom(this.#http.delete<FeedSettings>(`/api/feed/goals/${encodeURIComponent(id)}`));
+  }
+
+  topicVideos(id: string, options: { subtopic?: string | null; offset?: number; limit?: number } = {}): Promise<TopicVideos> {
+    const params: Record<string, string> = { offset: String(options.offset ?? 0), limit: String(options.limit ?? 30) };
+    if (options.subtopic) params['subtopic'] = options.subtopic;
+    return firstValueFrom(this.#http.get<TopicVideos>(`/api/overview/topics/${encodeURIComponent(id)}/videos`, { params }));
+  }
+
+  topicRecommendations(id: string, subtopic: string | null): Promise<TopicRecommendations> {
+    const params: Record<string, string> = subtopic ? { subtopic } : {};
+    return firstValueFrom(this.#http.get<TopicRecommendations>(`/api/overview/topics/${encodeURIComponent(id)}/recommendations`, { params }));
+  }
+
+  searchTopicRecommendations(id: string, subtopic: string | null): Promise<TopicRecommendations> {
+    return firstValueFrom(this.#http.post<TopicRecommendations>(`/api/overview/topics/${encodeURIComponent(id)}/recommendations/search`, { subtopic }));
   }
 
   setTopicKind(id: string, kind: 'learn' | 'fun'): Promise<OverviewState> {

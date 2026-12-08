@@ -405,9 +405,13 @@ export class FeedRepository {
     );
   }
 
-  /** Dotazy témat, která už v přehledu nejsou. */
+  /** Dotazy témat, která už v přehledu nejsou (a měsíc se nepoužila: i ruční hledání u podtémat). */
   async pruneTopicQueries(userId: string, keepLabels: string[]): Promise<void> {
-    await this.#db.query(`delete from feed_topic_queries where user_id = $1 and not (topic_label = any($2::text[]))`, [userId, keepLabels]);
+    await this.#db.query(
+      `delete from feed_topic_queries where user_id = $1 and not (topic_label = any($2::text[]))
+         and coalesce(last_searched_at, created_at) < now() - interval '30 days'`,
+      [userId, keepLabels],
+    );
   }
 
   // --- vlastní vzdělávací cíle ------------------------------------------------------

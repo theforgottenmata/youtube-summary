@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { formatNumber, formatTime } from '../core/format';
-import type { CardItem, CardSource, OverviewTopicDetail } from '../core/api.types';
+import type { CardItem, CardSource, OverviewTopicDetail, TopicRecommendations, TopicVideo } from '../core/api.types';
+import { hideImage } from '../core/format';
 import { MonthBars } from './month-bars';
 import { TREND_HINT, TREND_LABEL, year } from './overview-page';
 
@@ -21,7 +22,7 @@ function sourceUrl(s: CardSource): string {
   imports: [RouterLink, MonthBars, FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <a routerLink="/overview" class="back small muted">← Přehled</a>
+    <p class="back small"><a routerLink="/map" class="muted">← Mapa</a> · <a routerLink="/overview" class="muted">Přehled</a></p>
 
     @if (error(); as e) {
       <p class="notice error" role="alert">{{ e }}</p>
@@ -44,6 +45,69 @@ function sourceUrl(s: CardSource): string {
           @for (c of d.topic.channels; track c.name; let last = $last) { {{ c.name }} ({{ c.count }}){{ last ? '' : ',' }} }
         </p>
       }
+
+      @if (d.topic.subtopics.length > 0) {
+        <div class="subs" role="group" aria-label="Podtémata">
+          <button type="button" class="chip" [class.on]="!sub()" [attr.aria-pressed]="!sub()" (click)="setSub(null)">Vše · {{ num(d.topic.videoCount) }}</button>
+          @for (x of d.topic.subtopics; track x.id) {
+            <button type="button" class="chip" [class.on]="sub() === x.id" [attr.aria-pressed]="sub() === x.id" (click)="setSub(x.id)"
+                    [title]="pct(x.share) + ' zhlédnutí tématu'">{{ x.label }} · {{ num(x.videoCount) }}</button>
+          }
+        </div>
+      }
+
+      <section aria-labelledby="rec-title">
+        <div class="sec-head">
+          <h2 id="rec-title">Doporučená videa{{ subLabel() ? ': ' + subLabel() : '' }}</h2>
+          @if (recs()?.searchConfigured) {
+            <button class="btn" type="button" (click)="searchRecs()" [disabled]="searching()" title="Jedno hledání na YouTube (100 jednotek kvóty)">
+              {{ searching() ? 'Hledám…' : 'Najít další na YouTube' }}
+            </button>
+          }
+        </div>
+        @if (recsError(); as e) { <p class="notice error" role="alert">{{ e }}</p> }
+        @if (recs(); as r) {
+          @if (r.searched) { <p class="small muted" role="status">Hledáno „{{ r.searched.query }}“: {{ r.searched.added }} nových videí.</p> }
+          @if (r.note) { <p class="small muted" role="status">{{ r.note }}</p> }
+          @if (r.items.length === 0) {
+            <p class="muted small">Ve feedu zatím nic k tomuto tématu. @if (r.searchConfigured) { Zkus „Najít další na YouTube“. } @else { Doporučení potřebují <code>YOUTUBE_API_KEY</code>. }</p>
+          }
+          <ul class="recs">
+            @for (v of r.items; track v.id) {
+              <li>
+                <a class="thumb" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="opened(v.id)">
+                  <img [src]="v.thumbnailUrl" alt="" loading="lazy" (error)="hide($event)" />
+                </a>
+                <a [href]="v.url" target="_blank" rel="noopener noreferrer" class="rec-title" (click)="opened(v.id)">{{ v.title }}</a>
+                <span class="muted small">{{ v.channelName }}</span>
+              </li>
+            }
+          </ul>
+        } @else if (!recsError()) {
+          <p class="muted small">Načítám…</p>
+        }
+      </section>
+
+      <section aria-labelledby="seen-title">
+        <h2 id="seen-title">Videa, která jsi viděl{{ subLabel() ? ': ' + subLabel() : '' }} · {{ num(seenTotal()) }}</h2>
+        <ul class="plain seen">
+          @for (v of seen(); track v.videoId) {
+            <li>
+              <a [href]="'https://www.youtube.com/watch?v=' + v.youtubeId" target="_blank" rel="noopener noreferrer">{{ v.title ?? v.youtubeId }}</a>
+              <span class="muted small">
+                @if (v.channelName) { · {{ v.channelName }} }
+                @if (v.watchCount > 1) { · {{ v.watchCount }}× }
+                @if (v.lastWatchedAt) { · {{ date(v.lastWatchedAt) }} }
+                @if (!sub() && v.subtopic) { · {{ v.subtopic }} }
+                @if (v.analyzed) { · <a [routerLink]="['/videos', v.videoId]">zápisky</a> }
+              </span>
+            </li>
+          }
+        </ul>
+        @if (seen().length < seenTotal()) {
+          <button class="btn" type="button" (click)="moreSeen()" [disabled]="seenLoading()">{{ seenLoading() ? 'Načítám…' : 'Další' }}</button>
+        }
+      </section>
 
       <section class="card" aria-labelledby="card-title">
         <div class="card-head">
@@ -161,12 +225,35 @@ function sourceUrl(s: CardSource): string {
     .fill-row { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; }
     select { font: inherit; padding: 0.375rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--fg); }
     .plain { list-style: none; padding: 0; margin: 0; }
+    .subs { display: flex; gap: 0.375rem; flex-wrap: wrap; margin-top: 1rem; }
+    .chip { font: inherit; font-size: 0.8125rem; padding: 0.125rem 0.625rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; }
+    .chip:hover { border-color: var(--accent); }
+    .chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+    .sec-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .sec-head h2 { margin: 0; }
+    .recs { list-style: none; padding: 0; margin: 0.75rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.875rem; }
+    .recs li { display: grid; gap: 0.25rem; align-content: start; min-width: 0; }
+    .thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; display: block; background: var(--surface-2); }
+    .rec-title { font-size: 0.875rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .seen { margin-bottom: 0.5rem; }
     .plain li { padding: 0.3rem 0; border-top: 1px solid var(--border); }
   `,
 })
 export class TopicPage {
   readonly #api = inject(ApiService);
+  readonly #router = inject(Router);
   readonly id = input.required<string>();
+  /** Query parametr ?subtopic=… (filtr podtématu). */
+  readonly subtopic = input<string | undefined>();
+  protected readonly sub = computed(() => this.subtopic() ?? null);
+  protected readonly subLabel = computed(() => this.detail()?.topic.subtopics.find((x) => x.id === this.sub())?.label ?? null);
+  protected readonly recs = signal<TopicRecommendations | null>(null);
+  protected readonly recsError = signal<string | null>(null);
+  protected readonly searching = signal(false);
+  protected readonly seen = signal<TopicVideo[]>([]);
+  protected readonly seenTotal = signal(0);
+  protected readonly seenLoading = signal(false);
+  protected readonly hide = hideImage;
   protected readonly detail = signal<OverviewTopicDetail | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly cardBusy = signal(false);
@@ -199,6 +286,61 @@ export class TopicPage {
 
   constructor() {
     effect(() => void this.#load(this.id()));
+    effect(() => {
+      const id = this.id();
+      const sub = this.sub();
+      void this.#loadSeen(id, sub, true);
+      void this.#loadRecs(id, sub);
+    });
+  }
+
+  protected setSub(id: string | null): void {
+    void this.#router.navigate([], { queryParams: { subtopic: id }, replaceUrl: true });
+  }
+
+  protected moreSeen(): Promise<void> {
+    return this.#loadSeen(this.id(), this.sub(), false);
+  }
+
+  protected async searchRecs(): Promise<void> {
+    this.searching.set(true);
+    this.recsError.set(null);
+    try {
+      this.recs.set(await this.#api.searchTopicRecommendations(this.id(), this.sub()));
+    } catch (error) {
+      this.recsError.set(errorMessage(error));
+    } finally {
+      this.searching.set(false);
+    }
+  }
+
+  protected opened(itemId: string): void {
+    void this.#api.feedAction(itemId, 'open').catch(() => {});
+  }
+
+  async #loadSeen(id: string, sub: string | null, reset: boolean): Promise<void> {
+    this.seenLoading.set(true);
+    try {
+      const page = await this.#api.topicVideos(id, { subtopic: sub, offset: reset ? 0 : this.seen().length, limit: 30 });
+      if (id !== this.id() || sub !== this.sub()) return;
+      this.seen.set(reset ? page.items : [...this.seen(), ...page.items]);
+      this.seenTotal.set(page.total);
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.seenLoading.set(false);
+    }
+  }
+
+  async #loadRecs(id: string, sub: string | null): Promise<void> {
+    this.recs.set(null);
+    this.recsError.set(null);
+    try {
+      const r = await this.#api.topicRecommendations(id, sub);
+      if (id === this.id() && sub === this.sub()) this.recs.set(r);
+    } catch (error) {
+      this.recsError.set(errorMessage(error));
+    }
   }
 
   protected pct(share: number): string {

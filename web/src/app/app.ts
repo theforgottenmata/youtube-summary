@@ -14,6 +14,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
       <nav aria-label="Hlavní navigace">
         <a routerLink="/feed" routerLinkActive="active">Pro tebe</a>
         <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Knihovna</a>
+        <a routerLink="/map" routerLinkActive="active">Mapa</a>
         <a routerLink="/overview" routerLinkActive="active">Přehled</a>
         <a routerLink="/discover" routerLinkActive="active">Objevuj</a>
         <a routerLink="/search" routerLinkActive="active">Hledat a ptát se</a>

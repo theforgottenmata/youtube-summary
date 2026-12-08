@@ -423,6 +423,28 @@ export function createApp(options: AppOptions): Server {
       if (method === 'GET' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})$`)))) {
         return send(res, 200, await overview.topic(userId, match[1]!));
       }
+      if (method === 'GET' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})/videos$`)))) {
+        return send(
+          res,
+          200,
+          await overview.topicVideos(userId, match[1]!, {
+            subtopic: url.searchParams.get('subtopic'),
+            offset: Number(url.searchParams.get('offset') ?? 0) || 0,
+            limit: Number(url.searchParams.get('limit') ?? 30) || 30,
+          }),
+        );
+      }
+      if ((match = path.match(new RegExp(`^/api/overview/topics/(${UUID})/recommendations(/search)?$`)))) {
+        const search = match[2] === '/search';
+        if ((search && method === 'POST') || (!search && method === 'GET')) {
+          if (!options.feed) throw new HttpError(503, 'FEED_NOT_CONFIGURED', 'Doporučení potřebují feed (YOUTUBE_API_KEY a embeddingy).');
+          const body = search ? ((await readJson(req)) as { subtopic?: unknown } | null) : null;
+          const raw = search ? body?.subtopic : url.searchParams.get('subtopic');
+          const subtopic = typeof raw === 'string' && new RegExp(`^${UUID}$`).test(raw) ? raw : null;
+          const target = await overview.recommendationTarget(userId, match[1]!, subtopic);
+          return send(res, 200, await options.feed.forTopic(userId, target, { search }));
+        }
+      }
       if (method === 'PUT' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})/kind$`)))) {
         const body = (await readJson(req)) as { kind?: unknown } | null;
         await overview.setTopicKind(userId, match[1]!, body?.kind);

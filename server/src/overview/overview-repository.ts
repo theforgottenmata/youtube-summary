@@ -25,6 +25,41 @@ export interface OverviewTopicInput {
   centroid: number[];
   exampleVideoIds: string[];
   members: Array<{ videoId: string; similarity: number }>;
+  subtopics?: SubtopicInput[];
+}
+
+export interface SubtopicInput {
+  label: string;
+  videoCount: number;
+  watchCount: number;
+  /** Podíl na zhlédnutích tématu. */
+  share: number;
+  centroid: number[];
+  exampleVideoIds: string[];
+  memberIds: string[];
+}
+
+export interface TopicVideoRow {
+  video_id: string;
+  youtube_id: string;
+  title: string | null;
+  channel_name: string | null;
+  thumbnail_url: string | null;
+  analyzed: boolean;
+  subtopic_id: string | null;
+  watch_count: number;
+  last_watched_at: Date | null;
+}
+
+export interface SubtopicRow {
+  id: string;
+  topic_id: string;
+  position: number;
+  label: string;
+  video_count: number;
+  watch_count: number;
+  share: number;
+  example_video_ids: string[];
 }
 
 export type Trend = 'new' | 'rising' | 'steady' | 'fading' | 'dormant';
@@ -231,6 +266,18 @@ export class OverviewRepository {
             [topicId, JSON.stringify(t.members.map((m) => ({ video_id: m.videoId, similarity: m.similarity })))],
           );
         }
+        for (const [subPosition, sub] of (t.subtopics ?? []).entries()) {
+          const subRes = await tx.query<{ id: string }>(
+            `insert into overview_subtopics (topic_id, position, label, video_count, watch_count, share, centroid, example_video_ids)
+             values ($1, $2, $3, $4, $5, $6, $7::vector, $8) returning id`,
+            [topicId, subPosition, sub.label, sub.videoCount, sub.watchCount, sub.share, vectorLiteral(sub.centroid), JSON.stringify(sub.exampleVideoIds)],
+          );
+          await tx.query(`update overview_topic_videos set subtopic_id = $1 where topic_id = $2 and video_id = any($3::uuid[])`, [
+            subRes.rows[0]!.id,
+            topicId,
+            sub.memberIds,
+          ]);
+        }
       }
       // Staré profily pryč; jejich karty ztratí téma (set null) a přenesou se na nejpodobnější nová.
       await tx.query(`delete from overview_profiles where user_id = $1 and id <> $2`, [userId, profileId]);
@@ -331,6 +378,51 @@ export class OverviewRepository {
         kind,
       ]);
     });
+  }
+
+  async subtopics(topicIds: string[]): Promise<SubtopicRow[]> {
+    if (topicIds.length === 0) return [];
+    const { rows } = await this.#db.query<SubtopicRow>(
+      `select id, topic_id, position, label, video_count, watch_count, share, example_video_ids
+         from overview_subtopics where topic_id = any($1::uuid[]) order by topic_id, position`,
+      [topicIds],
+    );
+    return rows;
+  }
+
+  async subtopicCentroid(topicId: string, subtopicId: string): Promise<{ label: string; centroid: number[] } | null> {
+    const { rows } = await this.#db.query<{ label: string; centroid: string }>(
+      `select label, centroid::text as centroid from overview_subtopics where topic_id = $1 and id = $2`,
+      [topicId, subtopicId],
+    );
+    return rows[0] ? { label: rows[0].label, centroid: parseVector(rows[0].centroid) } : null;
+  }
+
+  /** Zhlédnutá videa tématu (volitelně jen podtématu), nejsledovanější a nejnovější napřed. */
+  async topicWatchedVideos(
+    userId: string,
+    topicId: string,
+    options: { subtopicId?: string | null; offset: number; limit: number },
+  ): Promise<{ total: number; items: TopicVideoRow[] }> {
+    const params: unknown[] = [userId, topicId, options.subtopicId ?? null];
+    const where = `tv.topic_id = $2 and ($3::uuid is null or tv.subtopic_id = $3::uuid)`;
+    const total = await this.#db.query<{ n: number }>(
+      `select count(*)::int as n from overview_topic_videos tv where tv.topic_id = $1 and ($2::uuid is null or tv.subtopic_id = $2::uuid)`,
+      [topicId, options.subtopicId ?? null],
+    );
+    const { rows } = await this.#db.query<TopicVideoRow>(
+      `select v.id as video_id, v.youtube_id, v.title, v.channel_name, v.thumbnail_url,
+              v.current_analysis_run_id is not null as analyzed, tv.subtopic_id,
+              (select count(*)::int from watch_events w where w.user_id = $1 and w.video_id = v.id) as watch_count,
+              (select max(w.watched_at) from watch_events w where w.user_id = $1 and w.video_id = v.id) as last_watched_at
+         from overview_topic_videos tv
+         join videos v on v.id = tv.video_id
+        where ${where}
+        order by watch_count desc, last_watched_at desc nulls last, v.title
+        offset $4 limit $5`,
+      [...params, options.offset, options.limit],
+    );
+    return { total: total.rows[0]?.n ?? 0, items: rows };
   }
 
   async findTopic(userId: string, topicId: string): Promise<OverviewTopicRow | null> {

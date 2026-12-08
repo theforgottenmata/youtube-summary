@@ -88,6 +88,10 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
 
 ## Přehled (dlouhodobá témata a znalostní karty)
 
+- Podtémata (`subtopics.ts`): téma s ≥ 30 videi → vážené sférické k-means uvnitř (k = √(n/12), 2–6), skupiny pod 4 videa se rozpustí, pojmenování jedním voláním Gemini (záloha klíčová slova), stejné názvy se sloučí. `overview_subtopics` + `overview_topic_videos.subtopic_id`.
+- Mapa (`/map`): `GET /api/overview` vrací `links` (`topicLinks`: každé téma ke 2 nejpodobnějším středům, druhá vazba jen nad mediánem všech dvojic, síla 0–1). Rozložení počítá klient (silový model + rozstrčení obdélníků uzel+popisek, deterministicky).
+- Stránka tématu: `GET /api/overview/topics/:id/videos?subtopic=&offset=&limit=` (zhlédnutá videa), `GET …/recommendations?subtopic=` (`FeedService.forTopic`: položky feedu, `topicFit` = přebytek podobnosti nad průměrem jako u zájmu, ≥ 0,25; pořadí 0,7 shoda + 0,3 skóre), `POST …/recommendations/search` (jedno `search` přes `feed_topic_queries`, nejvýš jednou za hodinu na štítek).
+
 - `OverviewService.rebuild`: celá historie (embeddingy názvů) → vážené sférické k-means nad max. 4 000 nejsledovanějšími videi (k = √(n/10), 4–24), pak přiřazení všech videí → pojmenování (`GeminiTopicLabeler`) → sloučení stejných názvů → témata s podílem ≥ 1 % a ≥ 5 videi, max. 20. Ukládá `overview_profiles`, `overview_topics` (měsíční počty, kanály, vývoj) a `overview_topic_videos`.
 - Vývoj (`topicTrend`): poslední 3 měsíce proti průměrnému čtvrtletí předchozích 12 měsíců; roste = počet ×1,5 a zároveň podíl na sledování ×1,2 (když se celkově sleduje víc, neroste všechno); slábne = počet pod polovinu nebo 4 měsíce nic; nové = začátek v posledních 90 dnech; spí = rok nic.
 - Analyzovaná videa mimo historii a videa analyzovaná po přepočtu se k tématu přiřadí podle podobnosti (≥ 0,6).

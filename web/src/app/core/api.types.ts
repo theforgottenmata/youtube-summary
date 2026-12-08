@@ -293,6 +293,50 @@ export interface OverviewTopicSummary {
   channels: Array<{ name: string; count: number }>;
   analyzedCount: number;
   notesCount: number;
+  /** Užší okruhy tématu (jen u větších témat). */
+  subtopics: Subtopic[];
+}
+
+export interface Subtopic {
+  id: string;
+  label: string;
+  videoCount: number;
+  watchCount: number;
+  /** Podíl na zhlédnutích tématu. */
+  share: number;
+}
+
+export interface TopicLink {
+  source: string;
+  target: string;
+  /** 0–1 v rámci zobrazených vazeb. */
+  strength: number;
+}
+
+export interface TopicVideo {
+  videoId: string;
+  youtubeId: string;
+  title: string | null;
+  channelName: string | null;
+  thumbnailUrl: string;
+  analyzed: boolean;
+  watchCount: number;
+  lastWatchedAt: string | null;
+  subtopic: string | null;
+}
+
+export interface TopicVideos {
+  total: number;
+  offset: number;
+  items: TopicVideo[];
+}
+
+export interface TopicRecommendations {
+  label: string;
+  searchConfigured: boolean;
+  searched: { query: string; added: number } | null;
+  note: string | null;
+  items: FeedItem[];
 }
 
 export interface OverviewState {
@@ -308,6 +352,7 @@ export interface OverviewState {
     labeledBy: string;
   } | null;
   months: string[];
+  links: TopicLink[];
   topics: Array<
     OverviewTopicSummary & {
       examples: Array<{ videoId: string; title: string | null }>;

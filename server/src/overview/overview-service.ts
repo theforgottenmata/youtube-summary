@@ -5,6 +5,7 @@ import { KeywordTopicLabeler, type TopicLabeler } from '../discover/labeler.ts';
 import type { GeminiClient } from '../gemini/client.ts';
 import { extractModelOutput } from '../gemini/response.ts';
 import { classifyTopicKinds } from './topic-kind.ts';
+import { labelSubtopics, sampleCluster, splitTopic, type SubtopicCluster } from './subtopics.ts';
 import type {
   CardItem,
   CardSource,
@@ -13,6 +14,8 @@ import type {
   OverviewTopicRow,
   TopicNote,
   Trend,
+  SubtopicInput,
+  SubtopicRow,
   WatchedVideo,
 } from './overview-repository.ts';
 
@@ -126,6 +129,35 @@ export function clusterHistory(videos: WatchedVideo[]): Cluster[] {
     cl.centroid = normalizeVector(sum);
   }
   return clusters.filter((c) => c.members.length > 0);
+}
+
+/** Podtémata ze shluků: stejně pojmenované se sloučí; podíl na zhlédnutích tématu. */
+export function buildSubtopics(clusters: SubtopicCluster[], labels: string[], topicWatches: number): SubtopicInput[] {
+  const groups = new Map<string, { label: string; members: WatchedVideo[] }>();
+  clusters.forEach((c, i) => {
+    const label = labels[i] ?? `Okruh ${i + 1}`;
+    const key = label.trim().toLocaleLowerCase('cs');
+    const g = groups.get(key) ?? { label, members: [] };
+    g.members.push(...c.members);
+    groups.set(key, g);
+  });
+  if (groups.size < 2) return [];
+  return [...groups.values()]
+    .map(({ label, members }) => {
+      const watchCount = members.reduce((s, v) => s + v.watch_count, 0);
+      const sum = new Array<number>(members[0]!.embedding.length).fill(0);
+      for (const v of members) v.embedding.forEach((x, d) => (sum[d]! += x * (1 + Math.log1p(v.watch_count))));
+      return {
+        label,
+        videoCount: members.length,
+        watchCount,
+        share: topicWatches > 0 ? watchCount / topicWatches : 0,
+        centroid: normalizeVector(sum),
+        exampleVideoIds: [...members].sort((a, b) => b.watch_count - a.watch_count).slice(0, 3).map((v) => v.video_id),
+        memberIds: members.map((v) => v.video_id),
+      };
+    })
+    .sort((a, b) => b.watchCount - a.watchCount);
 }
 
 /** Statistiky tématu ze členů. */
@@ -373,6 +405,19 @@ export class OverviewService {
       .sort((a, b) => b.share - a.share)
       .slice(0, MAX_TOPICS);
 
+    // Podtémata: větší témata rozdělit na užší okruhy (jedno pojmenování pro všechna).
+    const byId = new Map(videos.map((v) => [v.video_id, v]));
+    const splits = topics.map((t) => splitTopic(t.memberSims.map((m) => byId.get(m.videoId)!)));
+    const subRequest = topics.map((t, i) => ({ label: t.label, samples: splits[i]!.map((c) => sampleCluster(c)) }));
+    let subLabels: string[][];
+    try {
+      subLabels = await labelSubtopics(this.#client, subRequest);
+    } catch (error) {
+      this.#log('Pojmenování podtémat selhalo, použita klíčová slova', { error: String(error) });
+      subLabels = await labelSubtopics(null, subRequest);
+    }
+    const subtopics = topics.map((t, i) => buildSubtopics(splits[i]!, subLabels[i]!, t.watchCount));
+
     // Analyzovaná videa vložená odkazem (mimo historii) přiřadit k nejbližšímu tématu.
     const outside = await this.#repo.listAnalyzedOutsideHistory(userId, model);
     const extra = new Map<number, Array<{ videoId: string; similarity: number }>>();
@@ -389,7 +434,11 @@ export class OverviewService {
       if (best >= 0 && bestSim >= MIN_OUTSIDE_SIMILARITY) extra.set(best, [...(extra.get(best) ?? []), { videoId: v.video_id, similarity: bestSim }]);
     }
 
-    const inputs: OverviewTopicInput[] = topics.map(({ memberSims, ...t }, i) => ({ ...t, members: [...memberSims, ...(extra.get(i) ?? [])] }));
+    const inputs: OverviewTopicInput[] = topics.map(({ memberSims, ...t }, i) => ({
+      ...t,
+      members: [...memberSims, ...(extra.get(i) ?? [])],
+      subtopics: subtopics[i]!,
+    }));
     const first = videos.reduce<Date | null>((m, v) => (!m || v.first_watched_at < m ? v.first_watched_at : m), null);
     const last = videos.reduce<Date | null>((m, v) => (!m || v.last_watched_at > m ? v.last_watched_at : m), null);
     await this.#repo.saveProfile(
@@ -583,6 +632,7 @@ export class OverviewService {
     const now = this.#now();
     const months = latest ? monthRange(latest.profile.first_watched_at, now) : [];
     const titles = latest ? await this.#repo.videoTitles([...new Set(latest.topics.flatMap((t) => t.example_video_ids.slice(0, 3)))]) : new Map();
+    const subs = await this.#repo.subtopics((latest?.topics ?? []).map((t) => t.id));
     return {
       configured: { embeddings: this.#model !== null, cards: this.#client !== null },
       running: this.running,
@@ -604,9 +654,50 @@ export class OverviewService {
           ...topicDto(t, months),
           examples: t.example_video_ids.slice(0, 3).map((id) => ({ videoId: id, title: titles.get(id)?.title ?? null })),
           card: card ? { overview: card.overview, createdAt: card.created_at, notesUsed: card.notes_used } : null,
+          subtopics: subs.filter((s) => s.topic_id === t.id).map(subtopicDto),
         };
       }),
+      /** Příbuznost témat pro mapu (podobnost středů). */
+      links: topicLinks((latest?.topics ?? []).map((t) => ({ id: t.id, centroid: t.centroid }))),
     };
+  }
+
+  /** Zhlédnutá videa tématu, volitelně jen jednoho podtématu (stránkování). */
+  async topicVideos(userId: string, topicId: string, query: { subtopic?: string | null; offset?: number; limit?: number }) {
+    const topic = await this.#requireTopic(userId, topicId);
+    const subs = await this.#repo.subtopics([topic.id]);
+    const subtopic = query.subtopic ? subs.find((s) => s.id === query.subtopic) : null;
+    if (query.subtopic && !subtopic) throw new OverviewError('NOT_FOUND', 'Podtéma neexistuje.', 404);
+    const offset = Math.max(0, Math.floor(query.offset ?? 0));
+    const limit = Math.max(1, Math.min(100, Math.floor(query.limit ?? 30)));
+    const { total, items } = await this.#repo.topicWatchedVideos(userId, topic.id, { subtopicId: subtopic?.id ?? null, offset, limit });
+    const labels = new Map(subs.map((s) => [s.id, s.label]));
+    return {
+      total,
+      offset,
+      items: items.map((v) => ({
+        videoId: v.video_id,
+        youtubeId: v.youtube_id,
+        title: v.title,
+        channelName: v.channel_name,
+        thumbnailUrl: v.thumbnail_url ?? `https://i.ytimg.com/vi/${v.youtube_id}/mqdefault.jpg`,
+        analyzed: v.analyzed,
+        watchCount: v.watch_count,
+        lastWatchedAt: v.last_watched_at,
+        subtopic: v.subtopic_id ? (labels.get(v.subtopic_id) ?? null) : null,
+      })),
+    };
+  }
+
+  /** Cíl pro doporučení: téma nebo podtéma (název, střed, ukázkové názvy). */
+  async recommendationTarget(userId: string, topicId: string, subtopicId: string | null) {
+    const topic = await this.#requireTopic(userId, topicId);
+    const titles = await this.#repo.videoTitles(topic.example_video_ids.slice(0, 8));
+    const examples = topic.example_video_ids.slice(0, 8).map((id) => titles.get(id)?.title).filter((x): x is string => !!x);
+    if (!subtopicId) return { label: topic.label, centroid: topic.centroid, examples };
+    const sub = await this.#repo.subtopicCentroid(topic.id, subtopicId);
+    if (!sub) throw new OverviewError('NOT_FOUND', 'Podtéma neexistuje.', 404);
+    return { label: `${topic.label}: ${sub.label}`, centroid: sub.centroid, examples };
   }
 
   async topic(userId: string, topicId: string) {
@@ -622,9 +713,11 @@ export class OverviewService {
       this.#repo.videoTitles(topic.example_video_ids),
     ]);
     const notes = await this.#repo.topicNotes(topic.id, CARD_MAX_NOTES);
+    const subs = await this.#repo.subtopics([topic.id]);
     return {
       topic: {
         ...topicDto(topic, months),
+        subtopics: subs.map(subtopicDto),
         examples: topic.example_video_ids.map((id) => ({ videoId: id, title: titles.get(id)?.title ?? null, channelName: titles.get(id)?.channel_name ?? null })),
       },
       months,
@@ -668,6 +761,36 @@ export function monthRange(first: Date | null, now: Date): string[] {
   if (!first) return [];
   const count = (now.getUTCFullYear() - first.getUTCFullYear()) * 12 + now.getUTCMonth() - first.getUTCMonth() + 1;
   return lastMonths(now, Math.max(1, Math.min(120, count)));
+}
+
+function subtopicDto(s: SubtopicRow) {
+  return { id: s.id, label: s.label, videoCount: s.video_count, watchCount: s.watch_count, share: s.share };
+}
+
+/**
+ * Hrany mapy: každé téma ke svým 2 nejpodobnějším; slabší než medián všech dvojic jen jako jediná vazba
+ * tématu. Síla 0–1 v rámci zobrazených hran.
+ */
+export function topicLinks(topics: Array<{ id: string; centroid: number[] }>): Array<{ source: string; target: string; strength: number }> {
+  if (topics.length < 2) return [];
+  const sims: number[][] = topics.map((a) => topics.map((b) => dot(a.centroid, b.centroid)));
+  const all = sims.flatMap((row, i) => row.filter((_, j) => j > i)).sort((a, b) => a - b);
+  const median = all[Math.floor(all.length / 2)]!;
+  const kept = new Map<string, { i: number; j: number; sim: number }>();
+  topics.forEach((_, i) => {
+    const ranked = topics.map((_, j) => j).filter((j) => j !== i).sort((a, b) => sims[i]![b]! - sims[i]![a]!);
+    ranked.slice(0, 2).forEach((j, rank) => {
+      if (rank > 0 && sims[i]![j]! < median) return;
+      const [a, b] = i < j ? [i, j] : [j, i];
+      kept.set(`${a}-${b}`, { i: a, j: b, sim: sims[i]![j]! });
+    });
+  });
+  const values = [...kept.values()];
+  const min = Math.min(...values.map((v) => v.sim));
+  const max = Math.max(...values.map((v) => v.sim));
+  return values
+    .map((v) => ({ source: topics[v.i]!.id, target: topics[v.j]!.id, strength: max > min ? Math.round(((v.sim - min) / (max - min)) * 100) / 100 : 1 }))
+    .sort((a, b) => b.strength - a.strength);
 }
 
 function topicDto(t: OverviewTopicRow, months: string[]) {

@@ -175,7 +175,8 @@ describe('dlouhodobý přehled', () => {
 
   test('znalostní karta: ze zápisků, s citacemi; beze změny se nepočítá, po přepočtu témat zůstane', async () => {
     const KINDS = modelResponse({ topics: [{ index: 0, kind: 'learn' }, { index: 1, kind: 'fun' }, { index: 2, kind: 'learn' }] });
-    const { service, overview, bodies } = await setup([KINDS, modelResponse(CARD), modelResponse(CARD), KINDS]);
+    const SUBS = modelResponse({ groups: [{ topic: 0, index: 0, label: 'Prsty a visy' }, { topic: 0, index: 1, label: 'Technika' }] });
+    const { service, overview, bodies } = await setup([SUBS, KINDS, modelResponse(CARD), modelResponse(CARD), SUBS, KINDS]);
     await overview.rebuild(USER);
     const climbTopic = (await overview.state(USER)).topics[0]!;
 
@@ -189,8 +190,10 @@ describe('dlouhodobý přehled', () => {
     await service.whenIdle();
     assert.equal((await overview.state(USER)).topics[0]!.kind, 'learn', 'druh tématu po přepočtu');
     assert.equal(await overview.refreshCards(USER), 1);
-    assert.equal(bodies.length, 2);
-    const prompt = bodies[1].contents[0].parts[0].text as string;
+    assert.equal(bodies.length, 3);
+    assert.match(bodies[0].contents[0].parts[0].text as string, /Téma 0: Lezení/, 'podtémata se pojmenují jedním voláním');
+    assert.deepEqual(climbTopic.subtopics.map((x) => x.label).sort(), ['Prsty a visy', 'Technika']);
+    const prompt = bodies[2].contents[0].parts[0].text as string;
     assert.match(prompt, /Téma: Lezení/);
     assert.match(prompt, /\[1\] Trénink prstů/);
     assert.match(prompt, /neanalyzovaných videí/);
@@ -213,14 +216,42 @@ describe('dlouhodobý přehled', () => {
     assert.equal(await overview.refreshCards(USER), 0);
     assert.equal((await overview.topic(USER, climbTopic.id)).card?.outdated, true);
     await overview.refreshCard(USER, climbTopic.id);
-    assert.equal(bodies.length, 3);
+    assert.equal(bodies.length, 4);
 
     // Přepočet témat: karta se přenese na nové téma, model se nevolá.
     await overview.rebuild(USER);
     const newClimb = (await overview.state(USER)).topics[0]!;
     assert.notEqual(newClimb.id, climbTopic.id);
     assert.equal(newClimb.card?.overview, CARD.overview);
-    assert.equal(bodies.length, 4, 'jen rozdělení témat, karta se nepočítá');
+    assert.equal(bodies.length, 6, 'jen podtémata a rozdělení témat, karta se nepočítá');
+  });
+
+  test('mapa: podtémata (bez modelu klíčová slova), vazby mezi tématy, zhlédnutá videa podle podtématu', async () => {
+    const { overview } = await setup();
+    await overview.rebuild(USER);
+    const state = await overview.state(USER);
+    const climb = state.topics.find((t) => t.label === 'Lezení')!;
+    assert.ok(climb.subtopics.length >= 2, 'velké téma má podtémata');
+    assert.ok(Math.abs(climb.subtopics.reduce((s, x) => s + x.share, 0) - 1) < 0.01);
+    assert.equal(climb.subtopics.reduce((s, x) => s + x.videoCount, 0), climb.videoCount);
+    assert.deepEqual(state.topics.find((t) => t.label === 'Investování')!.subtopics, [], 'malé téma se nedělí');
+    assert.ok(state.links.length >= 2);
+    assert.ok(state.links.every((l) => l.strength >= 0 && l.strength <= 1 && l.source !== l.target));
+
+    const all = await overview.topicVideos(USER, climb.id, { limit: 10 });
+    assert.equal(all.total, 48);
+    assert.equal(all.items.length, 10);
+    assert.ok(all.items.every((v) => v.youtubeId.startsWith('CLIMB') && v.watchCount === 1 && v.subtopic));
+    let sum = 0;
+    for (const sub of climb.subtopics) {
+      const part = await overview.topicVideos(USER, climb.id, { subtopic: sub.id, limit: 100 });
+      assert.ok(part.items.every((v) => v.subtopic === sub.label));
+      sum += part.total;
+    }
+    assert.equal(sum, 48);
+    await assert.rejects(overview.topicVideos(USER, climb.id, { subtopic: climb.id }), { code: 'NOT_FOUND' });
+    const target = await overview.recommendationTarget(USER, climb.id, climb.subtopics[0]!.id);
+    assert.equal(target.label, `Lezení: ${climb.subtopics[0]!.label}`);
   });
 
   test('video analyzované po přepočtu se přiřadí k tématu', async () => {

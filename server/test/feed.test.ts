@@ -251,6 +251,26 @@ test('poměr podle nastavení: 70 % učení, jen učení, jen zábava', () => {
 });
 
 describe('feed', () => {
+  test('doporučení k tématu: z feedu podle shody, na požádání hledání (nejvýš jednou za hodinu)', async () => {
+    const queries = { topics: [{ index: 0, queries: ['hangboard training'] }] };
+    const { feed, yt } = await setup([modelResponse(queries)]);
+    await feed.refresh(USER);
+    const climb = (await new OverviewRepository(db).latestProfile(USER))!.topics.find((t) => t.label === 'Lezení')!;
+    const target = { label: climb.label, centroid: climb.centroid, examples: ['Hangboard prsty trénink'] };
+    const before = await feed.forTopic(USER, target);
+    assert.ok(before.items.length > 0 && before.items.every((i) => i.youtubeId.startsWith('NEWCLIMB')), 'jen lezecká videa');
+    assert.equal(before.searched, null);
+
+    const searches = yt.calls.filter((c) => c === 'search').length;
+    const after = await feed.forTopic(USER, target, { search: true });
+    assert.deepEqual(after.searched, { query: 'hangboard training', added: 1 });
+    assert.ok(after.items.some((i) => i.youtubeId === 'SEARCHCLB01'));
+    const again = await feed.forTopic(USER, target, { search: true });
+    assert.equal(again.searched, null);
+    assert.match(again.note ?? '', /před chvílí/);
+    assert.equal(yt.calls.filter((c) => c === 'search').length, searches + 1);
+  });
+
   test('co je učení: ruční druh tématu přežije přepočet, vlastní cíl je vzdělávací a hledají se k němu videa', async () => {
     const queries = { topics: [{ index: 0, queries: ['filming for beginners'] }, { index: 1, queries: ['hangboard training'] }] };
     const { feed, embedder } = await setup([modelResponse(queries)]);
