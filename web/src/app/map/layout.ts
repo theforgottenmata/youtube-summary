@@ -20,13 +20,20 @@ export interface Placed {
  * Jednoduché silové rozložení (deterministické, bez knihovny): odpuzování, pružiny podle příbuznosti,
  * přitažlivost ke středu a nakonec rozstrčení překryvů. Prostor pod uzlem je rezervovaný pro popisek.
  */
-export function forceLayout(nodes: LayoutNode[], links: LayoutLink[], iterations = 400, labelGap = 28): Map<string, Placed> {
+export function forceLayout(
+  nodes: LayoutNode[],
+  links: LayoutLink[],
+  iterations = 400,
+  labelGap = 28,
+  /** Poměr šířky k výšce cílové plochy: slabší přitažlivost ve vodorovném směru rozloží uzly do šířky. */
+  aspect = 1,
+): Map<string, Placed> {
   const n = nodes.length;
   const pos = nodes.map((node, i) => {
     // Start na spirále: větší uzly (dřív v poli) blíž středu.
     const angle = i * 2.399963;
     const dist = 40 + 30 * Math.sqrt(i) * 3;
-    return { x: Math.cos(angle) * dist, y: Math.sin(angle) * dist, vx: 0, vy: 0, r: node.r };
+    return { x: Math.cos(angle) * dist * aspect, y: Math.sin(angle) * dist, vx: 0, vy: 0, r: node.r };
   });
   const index = new Map(nodes.map((node, i) => [node.id, i]));
   const springs = links
@@ -69,8 +76,8 @@ export function forceLayout(nodes: LayoutNode[], links: LayoutLink[], iterations
       q.vy -= (dy / d) * f;
     }
     for (const p of pos) {
-      p.vx -= p.x * 0.004 * alpha;
-      p.vy -= p.y * 0.004 * alpha;
+      p.vx -= (p.x * 0.004 * alpha) / aspect;
+      p.vy -= p.y * 0.004 * alpha * aspect;
       p.x += p.vx;
       p.y += p.vy;
       p.vx *= 0.6;

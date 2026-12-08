@@ -22,29 +22,39 @@ function sourceUrl(s: CardSource): string {
   imports: [RouterLink, MonthBars, FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <p class="back small"><a routerLink="/map" class="muted">← Mapa</a> · <a routerLink="/overview" class="muted">Přehled</a></p>
+    <nav class="crumbs small" aria-label="Drobečková navigace">
+      <a routerLink="/map">← Mapa</a><span aria-hidden="true">/</span><a routerLink="/overview">Přehled</a>
+    </nav>
 
     @if (error(); as e) {
       <p class="notice error" role="alert">{{ e }}</p>
     }
 
     @if (detail(); as d) {
-      <h1>{{ d.topic.label }} <span class="trend" [title]="hint[d.topic.trend]">{{ trend[d.topic.trend] }}</span></h1>
-      <p class="muted">
-        {{ num(d.topic.watchCount) }} zhlédnutí · {{ num(d.topic.videoCount) }} videí · {{ pct(d.topic.share) }} sledování ·
-        {{ year(d.topic.firstWatchedAt) }}–{{ year(d.topic.lastWatchedAt) }}
-      </p>
+      <header class="hero">
+        <span class="eyebrow">
+          <i [class]="'dot ' + (d.topic.kind ?? 'none')" aria-hidden="true"></i>
+          {{ d.topic.kind === 'learn' ? 'Učení' : d.topic.kind === 'fun' ? 'Zábava' : 'Téma' }}
+          <span class="trend" [title]="hint[d.topic.trend]">{{ trend[d.topic.trend] }}</span>
+        </span>
+        <h1>{{ d.topic.label }}</h1>
+        <dl class="facts">
+          <div><dt>sledování</dt><dd>{{ pct(d.topic.share) }}</dd></div>
+          <div><dt>videí</dt><dd>{{ num(d.topic.videoCount) }}</dd></div>
+          <div><dt>zhlédnutí</dt><dd>{{ num(d.topic.watchCount) }}</dd></div>
+          <div><dt>období</dt><dd>{{ year(d.topic.firstWatchedAt) }}–{{ year(d.topic.lastWatchedAt) }}</dd></div>
+        </dl>
+      </header>
 
-      <section aria-labelledby="time-title">
-        <h2 id="time-title" class="sr-only">Zhlédnutí v čase</h2>
+      <section class="panel time" aria-labelledby="time-title" [style.--accent]="'var(--c-' + (d.topic.kind ?? 'fun') + ')'">
+        <h2 id="time-title" class="label">Zhlédnutí v čase</h2>
         <app-month-bars [months]="d.months" [values]="d.topic.monthly" [height]="90" [axis]="true" />
+        @if (d.topic.channels.length > 0) {
+          <p class="small channels"><span class="muted">Hlavní kanály</span>
+            @for (c of d.topic.channels; track c.name) { <span class="tag">{{ c.name }} <span class="muted">{{ c.count }}</span></span> }
+          </p>
+        }
       </section>
-
-      @if (d.topic.channels.length > 0) {
-        <p class="small channels"><span class="muted">Hlavní kanály:</span>
-          @for (c of d.topic.channels; track c.name; let last = $last) { {{ c.name }} ({{ c.count }}){{ last ? '' : ',' }} }
-        </p>
-      }
 
       @if (d.topic.subtopics.length > 0) {
         <div class="subs" role="group" aria-label="Podtémata">
@@ -90,16 +100,23 @@ function sourceUrl(s: CardSource): string {
 
       <section aria-labelledby="seen-title">
         <h2 id="seen-title">Videa, která jsi viděl{{ subLabel() ? ': ' + subLabel() : '' }} · {{ num(seenTotal()) }}</h2>
-        <ul class="plain seen">
+        <ul class="seen">
           @for (v of seen(); track v.videoId) {
             <li>
-              <a [href]="'https://www.youtube.com/watch?v=' + v.youtubeId" target="_blank" rel="noopener noreferrer">{{ v.title ?? v.youtubeId }}</a>
-              <span class="muted small">
-                @if (v.channelName) { · {{ v.channelName }} }
-                @if (v.watchCount > 1) { · {{ v.watchCount }}× }
-                @if (v.lastWatchedAt) { · {{ date(v.lastWatchedAt) }} }
-                @if (!sub() && v.subtopic) { · {{ v.subtopic }} }
-                @if (v.analyzed) { · <a [routerLink]="['/videos', v.videoId]">zápisky</a> }
+              <a class="s-thumb" [href]="'https://www.youtube.com/watch?v=' + v.youtubeId" target="_blank" rel="noopener noreferrer" tabindex="-1" aria-hidden="true">
+                <img [src]="v.thumbnailUrl" alt="" loading="lazy" (error)="hide($event)" />
+              </a>
+              <span class="s-body">
+                <a class="s-title" [href]="'https://www.youtube.com/watch?v=' + v.youtubeId" target="_blank" rel="noopener noreferrer">{{ v.title ?? v.youtubeId }}</a>
+                <span class="muted small">
+                  {{ v.channelName ?? '' }}
+                  @if (v.lastWatchedAt) { · {{ date(v.lastWatchedAt) }} }
+                  @if (!sub() && v.subtopic) { · {{ v.subtopic }} }
+                </span>
+              </span>
+              <span class="s-side small">
+                @if (v.watchCount > 1) { <span class="tag" title="Kolikrát jsi video viděl">{{ v.watchCount }}×</span> }
+                @if (v.analyzed) { <a class="tag notes" [routerLink]="['/videos', v.videoId]">zápisky</a> }
               </span>
             </li>
           }
@@ -204,39 +221,82 @@ function sourceUrl(s: CardSource): string {
     }
   `,
   styles: `
-    .back { display: inline-block; margin-bottom: 0.75rem; text-decoration: none; }
-    h1 { display: flex; align-items: baseline; gap: 0.625rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
-    .trend { font-size: 0.75rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.125rem 0.375rem; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
-    section { margin-top: 1.5rem; }
-    h2 { font-size: 1.0625rem; margin: 0 0 0.5rem; }
-    .channels { margin: 0.75rem 0 0; }
-    .card { padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+    :host { --c-learn: #0d9488; --c-fun: #6366f1; --c-none: #a1a1aa; }
+    @media (prefers-color-scheme: dark) { :host { --c-learn: #0fa89a; --c-fun: #818cf8; --c-none: #71717a; } }
+    .crumbs { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 1.5rem; color: var(--muted); }
+    .crumbs a { color: var(--muted); text-decoration: none; }
+    .crumbs a:hover { color: var(--fg); }
+
+    .hero .eyebrow { display: flex; align-items: center; gap: 0.5rem; }
+    .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; display: inline-block; }
+    .dot.learn { background: var(--c-learn); }
+    .dot.fun { background: var(--c-fun); }
+    .dot.none { background: var(--c-none); }
+    .trend { font-size: 0.6875rem; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--fg-2); letter-spacing: 0.06em; }
+    .facts { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 0 2.25rem; margin: 1.25rem 0 0; }
+    .facts div { display: grid; }
+    .facts dt { order: 2; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+    .facts dd { margin: 0; font-size: 1.375rem; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+
+    section { margin-top: 2.5rem; }
+    h2 { font-size: 1.125rem; margin: 0 0 0.75rem; letter-spacing: -0.015em; }
+    .panel { padding: 1.25rem 1.25rem 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+    .time { margin-top: 2rem; }
+    h2.label { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+    .channels { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin: 1rem 0 0; padding-top: 0.875rem; border-top: 1px solid var(--border); }
+    .channels > .muted { margin-right: 0.25rem; }
+    .tag { display: inline-flex; gap: 0.3rem; align-items: center; padding: 0.1rem 0.55rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--fg-2); font-size: 0.75rem; text-decoration: none; white-space: nowrap; }
+    a.tag:hover { border-color: var(--border-strong); color: var(--fg); }
+    .tag.notes { color: var(--accent); }
+
+    .subs { display: flex; gap: 0.375rem; flex-wrap: wrap; margin-top: 2rem; }
+    .chip { font: inherit; font-size: 0.8125rem; font-weight: 550; padding: 0.35rem 0.85rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg-2); cursor: pointer; box-shadow: var(--shadow-sm); transition: all 150ms var(--ease); }
+    .chip:hover { border-color: var(--border-strong); color: var(--fg); }
+    .chip.on { border-color: var(--fg); background: var(--fg); color: var(--bg); }
+
+    .sec-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
+    .sec-head h2 { margin: 0; }
+    .recs { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1.25rem 1rem; }
+    .recs li { display: grid; gap: 0.375rem; align-content: start; min-width: 0; }
+    .thumb { display: block; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); box-shadow: var(--shadow-sm); }
+    .thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; transition: transform 300ms var(--ease); }
+    .thumb:hover img { transform: scale(1.04); }
+    .rec-title { font-size: 0.875rem; font-weight: 550; line-height: 1.35; color: var(--fg); text-decoration: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .rec-title:hover { color: var(--accent); }
+
+    .seen { list-style: none; padding: 0.25rem; margin: 0 0 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+    .seen li { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 0.875rem; align-items: center; padding: 0.5rem; border-radius: var(--radius); }
+    .seen li + li { border-top: 1px solid var(--border); border-radius: 0; }
+    .seen li:hover { background: var(--surface-2); }
+    .s-thumb { display: block; border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-2); }
+    .s-thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; display: block; }
+    .s-body { display: grid; min-width: 0; }
+    .s-title { color: var(--fg); text-decoration: none; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .s-title:hover { color: var(--accent); }
+    .s-side { display: flex; gap: 0.375rem; }
+
+    .card { padding: 1.5rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
     .card-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
     .card-head h2 { margin: 0; }
-    .card h3 { margin: 1rem 0 0.25rem; font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .card h3 { margin: 1.5rem 0 0.375rem; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
     .card ul { margin: 0; padding-left: 1.25rem; }
-    .card li { margin: 0.3rem 0; line-height: 1.5; }
-    .overview { font-size: 1.0625rem; margin: 0.75rem 0 0; line-height: 1.55; }
-    .cite { font-size: 0.75rem; vertical-align: super; text-decoration: none; margin-left: 0.125rem; }
-    .fill { padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); }
-    .fill p { margin: 0 0 0.5rem; }
-    .cands { margin: 0 0 0.75rem; padding-left: 1.5rem; }
-    .cands li { margin: 0.2rem 0; }
+    .card li { margin: 0.375rem 0; line-height: 1.55; }
+    .card li::marker { color: var(--muted); }
+    .overview { font-size: 1.125rem; margin: 1rem 0 0; line-height: 1.6; color: var(--fg-2); text-wrap: pretty; }
+    .cite { font-size: 0.6875rem; vertical-align: super; text-decoration: none; margin-left: 0.125rem; }
+    .fill { padding: 1.5rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); }
+    .fill p { margin: 0 0 0.75rem; }
+    .cands { margin: 0 0 1rem; padding-left: 1.5rem; }
+    .cands li { margin: 0.25rem 0; }
     .fill-row { display: flex; align-items: center; gap: 0.625rem; flex-wrap: wrap; }
-    select { font: inherit; padding: 0.375rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--fg); }
+    select { width: auto; padding: 0.4rem 0.6rem; }
     .plain { list-style: none; padding: 0; margin: 0; }
-    .subs { display: flex; gap: 0.375rem; flex-wrap: wrap; margin-top: 1rem; }
-    .chip { font: inherit; font-size: 0.8125rem; padding: 0.125rem 0.625rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; }
-    .chip:hover { border-color: var(--accent); }
-    .chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
-    .sec-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-    .sec-head h2 { margin: 0; }
-    .recs { list-style: none; padding: 0; margin: 0.75rem 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.875rem; }
-    .recs li { display: grid; gap: 0.25rem; align-content: start; min-width: 0; }
-    .thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; display: block; background: var(--surface-2); }
-    .rec-title { font-size: 0.875rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .seen { margin-bottom: 0.5rem; }
-    .plain li { padding: 0.3rem 0; border-top: 1px solid var(--border); }
+    .plain li { padding: 0.5rem 0; border-top: 1px solid var(--border); }
+    @media (max-width: 640px) {
+      .facts { grid-template-columns: repeat(2, auto); gap: 0.75rem 2rem; }
+      .seen li { grid-template-columns: 64px minmax(0, 1fr); }
+      .s-side { grid-column: 2; }
+    }
   `,
 })
 export class TopicPage {

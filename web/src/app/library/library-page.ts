@@ -25,6 +25,7 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
   imports: [FormsModule, RouterLink, DatePipe, StatusBadge, HistoryImportPanel, GoogleConnectionPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <span class="eyebrow">Tvoje sbírka</span>
     <h1>Knihovna</h1>
     @if (summary(); as s) {
       @if (s.videos > 0) {
@@ -139,7 +140,7 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
       padding: 0.75rem 0.25rem; border-bottom: 1px solid var(--border); color: inherit; text-decoration: none;
     }
     .row:hover .title { color: var(--accent); }
-    .thumb { width: 96px; aspect-ratio: 16 / 9; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+    .thumb { width: 96px; aspect-ratio: 16 / 9; border-radius: var(--radius-sm); background: var(--surface-2); overflow: hidden; }
     .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .meta { display: flex; flex-direction: column; min-width: 0; }
     .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

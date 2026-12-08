@@ -28,6 +28,7 @@ export function views(n: number | null): string {
   imports: [FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <span class="eyebrow">Doporučení</span>
     <h1>Pro tebe</h1>
 
     <form class="intent" (ngSubmit)="find()">
@@ -200,12 +201,12 @@ export function views(n: number | null): string {
     .intent-row { display: flex; gap: 0.5rem; }
     .intent-row input { flex: 1; min-width: 0; }
     .recent { display: flex; gap: 0.375rem; align-items: center; flex-wrap: wrap; }
-    .chip { font: inherit; font-size: 0.8125rem; padding: 0.125rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chip { font: inherit; font-size: 0.8125rem; padding: 0.25rem 0.7rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chip:hover { border-color: var(--accent); }
     .mix { display: flex; gap: 0.375rem; align-items: center; flex-wrap: wrap; margin: 0 0 1rem; }
     .learning { margin: -0.5rem 0 1rem; }
     .learning summary { cursor: pointer; color: var(--accent); width: fit-content; }
-    .learning-body { display: grid; gap: 1rem; margin-top: 0.5rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; }
+    .learning-body { display: grid; gap: 1rem; margin-top: 0.75rem; padding: 1.25rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
     .learning h3 { margin: 0 0 0.375rem; }
     .kinds { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
     .kinds li { display: grid; grid-template-columns: 1fr auto 7rem; gap: 0.5rem; align-items: center; }
@@ -216,8 +217,8 @@ export function views(n: number | null): string {
     .x { background: none; border: 0; padding: 0 0.125rem; color: inherit; cursor: pointer; font: inherit; }
     .goal-form { margin-top: 0.5rem; max-width: 32rem; }
     @media (max-width: 600px) { .kinds li { grid-template-columns: 1fr auto; } .origin { display: none; } }
-    .chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg, #fff); }
-    .picks { margin-bottom: 2rem; padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+    .chip.on { border-color: var(--fg); background: var(--fg); color: var(--bg); }
+    .picks { margin-bottom: 2.5rem; padding: 1.5rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-lg); }
     .picks-head { display: flex; justify-content: space-between; gap: 1rem; align-items: start; }
     .picks h2 { margin: 0; font-size: 1.0625rem; }
     .picks > p { margin: 0.25rem 0 0.75rem; }
@@ -225,8 +226,9 @@ export function views(n: number | null): string {
     .picks ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.875rem; }
     .pick { display: grid; grid-template-columns: 180px 1fr; gap: 0.875rem; align-items: start; }
     .why { margin: 0.375rem 0 0; }
-    .thumb { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
-    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .thumb { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); box-shadow: var(--shadow-sm); }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 300ms var(--ease); }
+    .thumb:hover img { transform: scale(1.04); }
     .dur { position: absolute; right: 4px; bottom: 4px; padding: 0 0.25rem; border-radius: 4px; font-size: 0.6875rem; background: rgb(0 0 0 / 0.75); color: #fff; }
     .title { font-weight: 600; color: var(--fg); text-decoration: none; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .title:hover { color: var(--accent); }
@@ -237,10 +239,10 @@ export function views(n: number | null): string {
     .card { display: grid; gap: 0.375rem; align-content: start; }
     .card.seen { opacity: 0.6; }
     .reasons { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-    .reason { font-size: 0.6875rem; padding: 0.0625rem 0.375rem; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
+    .reason { font-size: 0.6875rem; padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
     .reason.learn { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
     .actions { display: flex; gap: 0.25rem; align-items: center; }
-    .act { font: inherit; background: none; border: 1px solid var(--border); border-radius: 6px; padding: 0.125rem 0.5rem; cursor: pointer; color: var(--muted); }
+    .act { font: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 0.125rem 0.5rem; cursor: pointer; color: var(--muted); }
     .act:hover { border-color: var(--accent); color: var(--fg); }
     .act.text { font-size: 0.8125rem; padding: 0.1875rem 0.5rem; }
     .act.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }

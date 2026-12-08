@@ -10,6 +10,7 @@ import type { DiscoverState, Recommendation } from '../core/api.types';
   imports: [DatePipe, PercentPipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <span class="eyebrow">Nové obzory</span>
     <div class="title-row">
       <h1>Objevuj</h1>
       @if (state()?.configured?.embeddings) {

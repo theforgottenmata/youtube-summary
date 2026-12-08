@@ -29,6 +29,7 @@ export function year(date: string | null): string {
   imports: [RouterLink, MonthBars],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <span class="eyebrow">Dlouhodobě</span>
     <h1>Můj přehled</h1>
     <p class="muted lead">Čemu se dlouhodobě věnuješ podle celé historie sledování a co sis z toho odnesl. Témata se přepočítávají jednou týdně, znalostní karty po nových zápiscích.</p>
 
@@ -96,24 +97,26 @@ export function year(date: string | null): string {
   `,
   styles: `
     .lead { margin: 0 0 1.25rem; max-width: 62ch; }
-    .empty { padding: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); display: grid; gap: 0.75rem; justify-items: start; }
+    .empty { padding: 1.5rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); display: grid; gap: 0.75rem; justify-items: start; }
     .empty p { margin: 0; }
-    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; margin-bottom: 1.5rem; }
-    .stats div { display: grid; padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); }
-    .num { font-size: 1.375rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-bottom: 2rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+    .stats div { display: grid; padding: 1rem 1.25rem; }
+    .stats div + div { border-left: 1px solid var(--border); }
+    .stats .small { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.07em; }
+    .num { font-size: 1.625rem; font-weight: 650; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
     .topics { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
-    .row { display: grid; gap: 0.375rem; padding: 0.875rem 1rem; border: 1px solid var(--border); border-radius: var(--radius); color: inherit; text-decoration: none; }
-    .row:hover { border-color: var(--accent); }
+    .row { display: grid; gap: 0.5rem; padding: 1.125rem 1.25rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); color: inherit; text-decoration: none; transition: box-shadow 200ms var(--ease), border-color 200ms var(--ease), transform 200ms var(--ease); }
+    .row:hover { border-color: var(--border-strong); box-shadow: var(--shadow-lg); transform: translateY(-1px); }
     .head { display: flex; align-items: baseline; gap: 0.625rem; }
-    .label { font-weight: 600; font-size: 1.0625rem; }
-    .trend { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.0625rem 0.375rem; border-radius: 4px; background: var(--surface-2); color: var(--muted); }
+    .label { font-weight: 650; font-size: 1.0625rem; letter-spacing: -0.015em; }
+    .trend { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.05rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); }
     .trend.rising, .trend.new { color: var(--accent); }
-    .learn { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; padding: 0.0625rem 0.375rem; border-radius: 4px; color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+    .learn { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.05rem 0.5rem; border-radius: 999px; color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
     .know { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .ok { color: var(--ok); font-weight: 600; }
     .foot { margin-top: 1.25rem; }
     .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
-    @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, 1fr); } .stats div:nth-child(3) { border-left: 0; } .stats div:nth-child(n+3) { border-top: 1px solid var(--border); } }
   `,
 })
 export class OverviewPage {

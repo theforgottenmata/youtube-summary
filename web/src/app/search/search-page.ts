@@ -28,6 +28,7 @@ function parts(text: string, sources: AskSource[]): Part[][] {
   imports: [FormsModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <span class="eyebrow">Hledání</span>
     <h1>Hledat a ptát se</h1>
     <p class="muted lead">Hledá v tématech, poznatcích a popisu obrazu všech analyzovaných videí: podle slov i podle významu. „Zeptat se“ složí z nalezených pasáží odpověď s odkazy na konkrétní místa ve videích.</p>
 
