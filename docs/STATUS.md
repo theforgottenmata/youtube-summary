@@ -4,7 +4,7 @@ Stav k 4. 12. 2026.
 
 ## Funguje (ověřeno)
 
-Server: 119 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+Server: 120 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
 
 **Skutečné volání Gemini z aplikace funguje** (3. 12. 2026, na Macu uživatele): video Lattice `KoTG-0_smTE` → 7 segmentů, 23 s, 94 111 tokenů, validace prošla a výsledek se uložil.
 

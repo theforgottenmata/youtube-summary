@@ -102,7 +102,7 @@ export class VideoDetailsFetcher {
         throw error;
       }
       const byId = new Map(found.map((v) => [v.youtubeId, v]));
-      await this.#repo.saveVideoDetails(
+      await this.#save(
         batch.map((b) => {
           const v = byId.get(b.youtube_id);
           if (!v) return { videoId: b.video_id, available: false, categoryId: null, tags: [], description: null, summary: null };
@@ -122,5 +122,25 @@ export class VideoDetailsFetcher {
     }
     if (total > 0) this.#log('Doplněny detaily videí', { videos: total });
     return total;
+  }
+
+  /**
+   * Uloží dávku; když neprojde (nečekaný znak v popisu apod.), ukládá po jednom a video,
+   * které neprojde ani samo, uloží bez popisu. Fronta se tak nikdy nezasekne na jedné dávce.
+   */
+  async #save(items: Parameters<DiscoverRepository['saveVideoDetails']>[0]): Promise<void> {
+    try {
+      await this.#repo.saveVideoDetails(items);
+      return;
+    } catch (error) {
+      this.#log('Dávku detailů nešlo uložit, ukládám po jednom', { error: error instanceof Error ? error.message : String(error) });
+    }
+    for (const item of items) {
+      try {
+        await this.#repo.saveVideoDetails([item]);
+      } catch {
+        await this.#repo.saveVideoDetails([{ ...item, tags: [], description: null, summary: null }]);
+      }
+    }
   }
 }

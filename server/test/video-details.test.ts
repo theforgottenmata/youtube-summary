@@ -76,7 +76,7 @@ function fakeYouTube() {
             channelTitle: 'Kanál',
             categoryId: id.startsWith('VAGUE') ? '17' : '24',
             tags: id.startsWith('VAGUE') ? ['hangboard', 'lezení'] : [],
-            description: id.startsWith('VAGUE') ? 'Trénink prstů na liště.\nhttps://shop.example.com' : '',
+            description: id.startsWith('VAGUE') ? 'Trénink prstů na liště.\u0000\nhttps://shop.example.com' : '',
             thumbnails: {},
           },
           contentDetails: { duration: 'PT10M' },
@@ -131,6 +131,20 @@ describe('detaily videí a embedding obsahu', () => {
     await indexer.runOnce();
     assert.equal(yt.calls.length, 2);
     assert.equal(embedder.documents, before);
+  });
+
+  test('video, které nejde uložit, frontu nezasekne', async () => {
+    await repo.importWatchHistory(USER, 'historie', history(3));
+    const yt = fakeYouTube();
+    let failures = 0;
+    const flaky = Object.create(discoverRepo) as DiscoverRepository;
+    flaky.saveVideoDetails = async (items) => {
+      if (items.some((i) => i.summary?.includes('lezení')) && failures++ < 2) throw new Error('nečekaný znak');
+      return discoverRepo.saveVideoDetails(items);
+    };
+    flaky.listVideosNeedingDetails = (limit) => discoverRepo.listVideosNeedingDetails(limit);
+    await new VideoDetailsFetcher({ discover: flaky, youtube: yt.client }).runOnce();
+    assert.deepEqual(await discoverRepo.videoDetailsStats(USER), { fetched: 3, total: 3 });
   });
 
   test('chyba YouTube (kvóta) nezastaví embeddingy názvů', async () => {

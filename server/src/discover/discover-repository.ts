@@ -88,6 +88,9 @@ export interface TopicLibraryVideo {
 }
 
 /** Dotazy pro Objevuj (oddělené od hlavního repozitáře kvůli přehlednosti). */
+/** Postgres neuloží znak \0 do textu (ani přes JSON); v popisech z YouTube se občas objeví. */
+const withoutNul = (text: string) => text.replaceAll('\u0000', '');
+
 export class DiscoverRepository {
   readonly #db: PGlite;
 
@@ -144,7 +147,14 @@ export class DiscoverRepository {
          description = excluded.description, summary = excluded.summary, fetched_at = now()`,
       [
         JSON.stringify(
-          items.map((i) => ({ video_id: i.videoId, available: i.available, category_id: i.categoryId, tags: i.tags, description: i.description, summary: i.summary })),
+          items.map((i) => ({
+            video_id: i.videoId,
+            available: i.available,
+            category_id: i.categoryId,
+            tags: i.tags.map(withoutNul),
+            description: i.description === null ? null : withoutNul(i.description),
+            summary: i.summary === null ? null : withoutNul(i.summary),
+          })),
         ),
       ],
     );
