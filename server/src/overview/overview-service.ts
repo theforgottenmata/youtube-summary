@@ -23,6 +23,8 @@ const DAY = 86_400_000;
 /** Shlukuje se nejvýš tolik videí (podle počtu zhlédnutí); ostatní se ke středům jen přiřadí. */
 const MAX_CLUSTER_VIDEOS = 4000;
 const MAX_TOPICS = 24;
+/** Kolik názvů ze skupiny dostane model na pojmenování. */
+const LABEL_SAMPLE = 20;
 const MIN_SHARE = 0.01;
 const MIN_VIDEOS_PER_TOPIC = 5;
 const MIN_VIDEOS = 30;
@@ -164,6 +166,14 @@ export function buildSubtopics(clusters: SubtopicCluster[], labels: string[], to
       };
     })
     .sort((a, b) => b.watchCount - a.watchCount);
+}
+
+/** Rovnoměrný průřez seřazeným seznamem: první (nejtypičtější) a pak každý n-tý. */
+export function representativeSample<T>(sorted: T[], count: number): T[] {
+  if (sorted.length <= count) return sorted;
+  const out: T[] = [];
+  for (let i = 0; i < count; i++) out.push(sorted[Math.floor((i * sorted.length) / count)]!);
+  return out;
 }
 
 /**
@@ -429,18 +439,20 @@ export class OverviewService {
     for (const m of monthly.values()) for (const [k, n] of Object.entries(m)) overall[k] = (overall[k] ?? 0) + n;
     const clusters = clusterHistory(videos);
 
-    // Pojmenování: vzorek nejtypičtějších a nejsledovanějších názvů.
+    // Pojmenování: průřez skupinou (rovnoměrně od nejtypičtějších po okrajová), ať název sedí na celek.
     const samples = clusters.map((c) => {
-      const ex = c.members
-        .map((i) => videos[i]!)
-        .sort((a, b) => dot(b.embedding, c.centroid) + Math.log1p(b.watch_count) * 0.05 - (dot(a.embedding, c.centroid) + Math.log1p(a.watch_count) * 0.05))
-        .slice(0, 15);
+      const ex = representativeSample(
+        c.members
+          .map((i) => videos[i]!)
+          .sort((a, b) => dot(b.embedding, c.centroid) + Math.log1p(b.watch_count) * 0.05 - (dot(a.embedding, c.centroid) + Math.log1p(a.watch_count) * 0.05)),
+        LABEL_SAMPLE,
+      );
       return { titles: ex.map((v) => v.title), channels: ex.map((v) => v.channel_name ?? '') };
     });
     let labeledBy = this.#labeler.name;
     let labels;
     try {
-      labels = await this.#labeler.label(samples);
+      labels = await this.#labeler.label(samples, { unify: true });
     } catch (error) {
       this.#log('Pojmenování témat selhalo, použita klíčová slova', { error: String(error) });
       const fallback = new KeywordTopicLabeler();

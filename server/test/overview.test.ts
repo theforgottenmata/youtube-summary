@@ -10,7 +10,8 @@ import { DiscoverRepository } from '../src/discover/discover-repository.ts';
 import type { ClusterSample, TopicLabeler } from '../src/discover/labeler.ts';
 import { GeminiClient } from '../src/gemini/client.ts';
 import { OverviewRepository } from '../src/overview/overview-repository.ts';
-import { matchPreviousTopics, OverviewService, outlierIndexes, topicTrend } from '../src/overview/overview-service.ts';
+import { matchPreviousTopics, OverviewService, outlierIndexes, representativeSample, topicTrend } from '../src/overview/overview-service.ts';
+import { GeminiTopicLabeler } from '../src/discover/labeler.ts';
 import { createApp } from '../src/http/app.ts';
 import { ConceptEmbedder, StubAnalyzer } from './helpers.ts';
 
@@ -165,6 +166,25 @@ describe('stabilita a čistota témat', () => {
     assert.deepEqual(matchPreviousTopics([set('5', '6', '7'), set('1', '2', '3', '4'), set('9')], [a, b]), [1, 0, -1]);
     assert.deepEqual(matchPreviousTopics([set('1', '2', '3', '4'), set('1', '2', '3')], [a]), [0, -1], 'staré téma převezme jen nejpodobnější nové');
     assert.deepEqual(matchPreviousTopics([set('1', '2', '5', '6', '9', '10')], [a]), [-1], 'směs s malým podílem starých videí název nepřebírá');
+  });
+
+  test('pojmenování: průřez celou skupinou a sjednocení stejných témat', async () => {
+    assert.deepEqual(representativeSample([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 4), [0, 2, 5, 7]);
+    assert.deepEqual(representativeSample([1, 2], 4), [1, 2]);
+    const { client, bodies } = fakeClient([
+      modelResponse({ topics: [{ index: 0, label: 'League of Legends', queries: ['lol tips', 'lol builds'] }, { index: 1, label: 'League of Legends', queries: ['lol meta', 'lol guide'] }] }),
+    ]);
+    const labels = await new GeminiTopicLabeler(client).label(
+      [
+        { titles: ['Yasuo pentakill'], channels: [''] },
+        { titles: ['Off-meta build'], channels: [''] },
+      ],
+      { unify: true },
+    );
+    assert.deepEqual(labels.map((l) => l.label), ['League of Legends', 'League of Legends']);
+    const prompt = bodies[0].contents[0].parts[0].text as string;
+    assert.match(prompt, /PŘESNĚ stejně/);
+    assert.match(prompt, /celou skupinu/);
   });
 
   test('přepočet: téma si nechá název i druh, i když model navrhne jiný', async () => {
