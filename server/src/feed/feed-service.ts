@@ -7,8 +7,9 @@ import { MAX_BATCH, type TextEmbedder } from '../gemini/embeddings.ts';
 import type { GeminiClient } from '../gemini/client.ts';
 import { extractModelOutput } from '../gemini/response.ts';
 import type { OverviewRepository } from '../overview/overview-repository.ts';
-import { candidateText, type FeedCandidate, type FeedItemRow, type FeedRepository, type IntentRow } from './feed-repository.ts';
-import { diversify, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
+import { candidateText, type FeedCandidate, type FeedItemRow, type FeedRepository, type IntentRow, type TopicQueryRow } from './feed-repository.ts';
+import { generateTopicQueries } from './topic-queries.ts';
+import { DEFAULT_LEARN_SHARE, diversify, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -22,6 +23,20 @@ const MIN_DURATION_S = 180;
 const MAX_DURATION_S = 4 * 3600;
 const FEED_KEEP = 400;
 const TREND_FACTOR: Record<string, number> = { new: 1.2, rising: 1.3, steady: 1, fading: 0.6, dormant: 0.3 };
+/** Hledání pro vzdělávací témata: jedno téma nejvýš jednou za den, stejný dotaz nejdřív po týdnu. */
+const TOPIC_SEARCH_GAP_MS = DAY;
+const QUERY_REPEAT_MS = 7 * DAY;
+/** Vzdělávací video z hledání může být starší (návody nestárnou), ale ne pravěk. */
+const TOPIC_MAX_AGE_DAYS = 3 * 365;
+const TOPIC_MIN_VIEWS = 1000;
+
+/** Kolik hledání (po 100 jednotkách kvóty) na jednu obnovu podle podílu učení. */
+export function topicSearchBudget(share: number): number {
+  if (share <= 0) return 0;
+  if (share < 0.5) return 2;
+  if (share < 0.8) return 3;
+  return 4;
+}
 
 export class FeedError extends Error {
   readonly code: string;
@@ -85,6 +100,8 @@ const Picks = z.object({
   picks: z.array(z.object({ index: z.number().int(), reason: z.string().trim().min(1).max(400) })).min(1).max(6),
   note: z.string().trim().max(400).default(''),
 });
+
+const Settings = z.object({ learnShare: z.number().min(0).max(1) });
 
 const Progress = z.object({
   url: z.string().min(1).max(500),
@@ -173,6 +190,7 @@ export class FeedService {
     const quotaBefore = youtube?.quotaUsed ?? 0;
     const candidates: FeedCandidate[] = [];
     let channelsChecked = 0;
+    let topicSearches = 0;
 
     if (youtube) {
       const [stats, known, blocked] = await Promise.all([
@@ -210,6 +228,12 @@ export class FeedService {
       const fresh = ids.filter((id) => !excluded.has(id) && !existing.has(id));
       const details = fresh.length > 0 ? await youtube.videos(fresh) : [];
       candidates.push(...details.filter(acceptable).map((v) => toCandidate(v, 'channel')));
+      try {
+        topicSearches = await this.#searchLearningTopics(userId, youtube, now, candidates);
+      } catch (error) {
+        this.#log('Hledání pro vzdělávací témata selhalo', { error: String(error) });
+        if (String(error).includes('quotaExceeded')) throw error;
+      }
     }
 
     const topic = await this.#repo.discoverCandidates(userId);
@@ -220,7 +244,80 @@ export class FeedService {
     await this.#embedMissing(userId, embedder);
     const scored = await this.rescore(userId);
     await this.#repo.prune(userId, 60, FEED_KEEP);
-    return { added: candidates.length, channelsChecked, scored, quotaUsed: (youtube?.quotaUsed ?? 0) - quotaBefore };
+    return { added: candidates.length, channelsChecked, topicSearches, scored, quotaUsed: (youtube?.quotaUsed ?? 0) - quotaBefore };
+  }
+
+  /**
+   * Vzdělávací videa i mimo sledované kanály: pro vzdělávací témata přehledu YouTube hledání
+   * (dotazy navrhne model jednou na téma, pak se střídají). Počet hledání podle nastaveného podílu.
+   */
+  async #searchLearningTopics(userId: string, youtube: YouTubeClient, now: Date, candidates: FeedCandidate[]): Promise<number> {
+    const budget = topicSearchBudget(await this.learnShare(userId));
+    if (budget === 0) return 0;
+    const overview = await this.#overview.latestProfile(userId);
+    const learn = (overview?.topics ?? [])
+      .filter((t) => t.kind === 'learn')
+      .map((t) => ({ t, w: t.share * (TREND_FACTOR[t.trend] ?? 1) }))
+      .sort((a, b) => b.w - a.w)
+      .map(({ t }) => t);
+    if (learn.length === 0) return 0;
+    await this.#repo.pruneTopicQueries(userId, learn.map((t) => t.label));
+
+    let rows = await this.#repo.topicQueries(userId);
+    const missing = learn.filter((t) => !rows.some((r) => r.topic_label === t.label));
+    if (missing.length > 0) {
+      let generated: string[][] = missing.map((t) => [t.label]);
+      if (this.#client) {
+        const titles = await this.#overview.videoTitles(missing.flatMap((t) => t.example_video_ids.slice(0, 8)));
+        try {
+          generated = await generateTopicQueries(
+            this.#client,
+            missing.map((t) => ({ label: t.label, examples: t.example_video_ids.slice(0, 8).map((id) => titles.get(id)?.title).filter((x): x is string => !!x) })),
+          );
+        } catch (error) {
+          this.#log('Dotazy pro vzdělávací témata se nepodařilo navrhnout', { error: String(error) });
+        }
+      }
+      for (const [i, t] of missing.entries()) await this.#repo.saveTopicQueries(userId, t.label, generated[i]!);
+      rows = await this.#repo.topicQueries(userId);
+    }
+
+    const plan = pickTopicSearches(learn.map((t) => t.label), rows, now, budget);
+    const seen = new Set(candidates.map((c) => c.youtubeId));
+    for (const { label, query } of plan) {
+      const ids = (await youtube.search(query, { maxResults: 15, publishedAfter: new Date(now.getTime() - TOPIC_MAX_AGE_DAYS * DAY) })).filter((id) => !seen.has(id));
+      const [excluded, existing] = await Promise.all([this.#repo.excludedYoutubeIds(userId, ids), this.#repo.existingYoutubeIds(userId, ids)]);
+      const fresh = ids.filter((id) => !excluded.has(id) && !existing.has(id));
+      const details = fresh.length > 0 ? await youtube.videos(fresh) : [];
+      const accepted = details.filter((v) => acceptable(v) && (v.viewCount ?? 0) >= TOPIC_MIN_VIEWS);
+      for (const v of accepted) seen.add(v.youtubeId);
+      candidates.push(...accepted.map((v) => toCandidate(v, 'topic')));
+      await this.#repo.markTopicSearched(userId, label, query, now, accepted.length);
+    }
+    return plan.length;
+  }
+
+  // --- nastavení ----------------------------------------------------------------------
+
+  async learnShare(userId: string): Promise<number> {
+    return (await this.#repo.learnShare(userId)) ?? DEFAULT_LEARN_SHARE;
+  }
+
+  async settings(userId: string) {
+    return { learnShare: await this.learnShare(userId) };
+  }
+
+  /** Uloží podíl učení. Když vzroste, na pozadí dohledá vzdělávací videa. */
+  async saveSettings(userId: string, body: unknown) {
+    const parsed = Settings.safeParse(body);
+    if (!parsed.success) throw new FeedError('INVALID_SETTINGS', 'Podíl učení musí být číslo od 0 do 1.');
+    const before = await this.learnShare(userId);
+    const share = Math.round(parsed.data.learnShare * 100) / 100;
+    await this.#repo.saveLearnShare(userId, share);
+    if (share > before && this.#youtube && this.#embedder && !this.#running) {
+      this.refresh(userId).catch((error: unknown) => this.#log('Feed se nepodařilo obnovit', { error: String(error) }));
+    }
+    return { learnShare: share };
   }
 
   async #embedMissing(userId: string, embedder: TextEmbedder): Promise<void> {
@@ -295,16 +392,19 @@ export class FeedService {
   // --- čtení a zpětná vazba ----------------------------------------------------------
 
   async list(userId: string, limit = 40) {
-    const items = (await this.#repo.activeItems(userId))
-      .map((i) => ({ ...i, rank: i.status === 'opened' ? i.score * 0.7 : i.score }))
-      .sort((a, b) => b.rank - a.rank);
-    const chosen = withLearningShare(diversify(items, limit * 3)).slice(0, limit);
+    const [all, learnShare] = await Promise.all([this.#repo.activeItems(userId), this.learnShare(userId)]);
+    const items = all.map((i) => ({ ...i, rank: i.status === 'opened' ? i.score * 0.7 : i.score })).sort((a, b) => b.rank - a.rank);
+    // Pestrost zvlášť pro vzdělávací a ostatní, aby se při vysokém podílu učení neusekla vzdělávací videa.
+    const pool = [...diversify(items.filter((i) => i.learning), limit * 3), ...diversify(items.filter((i) => !i.learning), limit * 3)].sort((a, b) => b.rank - a.rank);
+    const chosen = withLearningShare(pool, learnShare).slice(0, limit);
     return {
       configured: { youtube: this.#youtube !== null, embeddings: this.#embedder !== null, intent: this.#client !== null && this.#embedder !== null },
       running: this.running,
       lastError: this.lastError,
       refreshedAt: await this.#repo.lastRefresh(userId),
       total: items.length,
+      learnShare,
+      learningAvailable: items.filter((i) => i.learning).length,
       items: chosen.map(itemDto),
     };
   }
@@ -510,6 +610,7 @@ export class FeedService {
 export interface FeedRefreshResult {
   added: number;
   channelsChecked: number;
+  topicSearches: number;
   scored: number;
   quotaUsed: number;
 }
@@ -527,6 +628,27 @@ export interface IntentPick {
 }
 
 type Candidate = FeedCandidate & { embedding: number[] | null; itemId: string | null };
+
+/**
+ * Která témata teď hledat: nejdéle nehledaná napřed (při shodě to s větší vahou), u tématu
+ * nejdéle nepoužitý dotaz. Téma nejvýš jednou za den, dotaz nejdřív po týdnu.
+ */
+export function pickTopicSearches(labels: string[], rows: TopicQueryRow[], now: Date, budget: number): Array<{ label: string; query: string }> {
+  const t = now.getTime();
+  const options = labels.flatMap((label, order) => {
+    const own = rows.filter((r) => r.topic_label === label);
+    const last = Math.max(-Infinity, ...own.map((r) => r.last_searched_at?.getTime() ?? -Infinity));
+    if (t - last < TOPIC_SEARCH_GAP_MS) return [];
+    const query = own
+      .filter((r) => !r.last_searched_at || t - r.last_searched_at.getTime() >= QUERY_REPEAT_MS)
+      .sort((a, b) => (a.last_searched_at?.getTime() ?? -Infinity) - (b.last_searched_at?.getTime() ?? -Infinity))[0];
+    return query ? [{ label, query: query.query, last, order }] : [];
+  });
+  return options
+    .sort((a, b) => a.last - b.last || a.order - b.order)
+    .slice(0, budget)
+    .map(({ label, query }) => ({ label, query }));
+}
 
 /** Oblíbenost kanálu: zhlédnutí vážená stářím (log) × dokoukávání. */
 export function channelAffinityRaw(decayed: number, completion: number | null, samples: number): number {

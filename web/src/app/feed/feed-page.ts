@@ -107,8 +107,19 @@ export function views(n: number | null): string {
         </div>
         @if (s.lastError) { <p class="notice error" role="alert">{{ s.lastError }}</p> }
 
+        <div class="mix" role="group" aria-label="Poměr učení a zábavy">
+          <span class="small muted">Učení / zábava</span>
+          @for (m of mixes; track m.share) {
+            <button type="button" class="chip" [class.on]="near(s.learnShare, m.share)" [attr.aria-pressed]="near(s.learnShare, m.share)"
+              [disabled]="savingMix()" (click)="setMix(m.share)" [title]="m.title">{{ m.label }}</button>
+          }
+          @if (s.learnShare > 0 && s.learningAvailable < 10) {
+            <span class="small muted">{{ s.running ? 'Hledám vzdělávací videa…' : 'Vzdělávacích videí je zatím málo, další se dohledají při obnově.' }}</span>
+          }
+        </div>
+
         @if (s.items.length === 0 && !s.running) {
-          <p class="muted">Zatím žádná videa. Dej „Obnovit“: feed vezme nová videa od kanálů, které sleduješ, a doporučení z Objevuj.</p>
+          <p class="muted">Zatím žádná videa. Dej „Obnovit“: feed vezme nová videa od kanálů, které sleduješ, výsledky hledání pro vzdělávací témata a doporučení z Objevuj.</p>
         }
 
         <ul class="grid">
@@ -122,7 +133,7 @@ export function views(n: number | null): string {
               <div class="meta small muted">{{ v.channelName }} · {{ views(v.viewCount) }} zhlédnutí · {{ ago(v.publishedAt) }}</div>
               @if (v.reasons.length > 0 || v.learning) {
                 <div class="reasons">
-                  @if (v.learning) { <span class="reason learn" title="Vzdělávací téma: ve feedu je aspoň každé třetí takové">učení</span> }
+                  @if (v.learning) { <span class="reason learn" title="Video ze vzdělávacího tématu (poměr nastavíš nahoře)">učení</span> }
                   @for (r of v.reasons; track r) { <span class="reason">{{ r }}</span> }
                 </div>
               }
@@ -151,6 +162,8 @@ export function views(n: number | null): string {
     .recent { display: flex; gap: 0.375rem; align-items: center; flex-wrap: wrap; }
     .chip { font: inherit; font-size: 0.8125rem; padding: 0.125rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chip:hover { border-color: var(--accent); }
+    .mix { display: flex; gap: 0.375rem; align-items: center; flex-wrap: wrap; margin: 0 0 1rem; }
+    .chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg, #fff); }
     .picks { margin-bottom: 2rem; padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
     .picks-head { display: flex; justify-content: space-between; gap: 1rem; align-items: start; }
     .picks h2 { margin: 0; font-size: 1.0625rem; }
@@ -192,6 +205,14 @@ export class FeedPage {
   protected readonly state = signal<FeedState | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly refreshing = signal(false);
+  protected readonly savingMix = signal(false);
+  protected readonly mixes = [
+    { share: 0, label: 'Jen zábava', title: 'Žádná vzdělávací videa a žádné hledání návodů' },
+    { share: 0.33, label: '⅓ učení', title: 'Aspoň každé třetí video vzdělávací (výchozí)' },
+    { share: 0.5, label: '50 / 50', title: 'Střídavě učení a zábava' },
+    { share: 0.7, label: '70 % učení', title: 'Hlavně učení, občas zábava' },
+    { share: 1, label: 'Jen učení', title: 'Jen videa ze vzdělávacích témat' },
+  ];
   protected readonly wish = signal('');
   protected readonly finding = signal(false);
   protected readonly intent = signal<Intent | null>(null);
@@ -223,6 +244,24 @@ export class FeedPage {
       this.intentError.set(errorMessage(error));
     } finally {
       this.finding.set(false);
+    }
+  }
+
+  protected near(a: number, b: number): boolean {
+    return Math.abs(a - b) < 0.02;
+  }
+
+  protected async setMix(share: number): Promise<void> {
+    this.savingMix.set(true);
+    this.error.set(null);
+    try {
+      const { feed } = await this.#api.saveFeedSettings(share);
+      this.state.set(feed);
+      if (feed.running) this.#timer = setTimeout(() => void this.#load(), 3000);
+    } catch (error) {
+      this.error.set(errorMessage(error));
+    } finally {
+      this.savingMix.set(false);
     }
   }
 

@@ -61,7 +61,14 @@ export interface IntentRow {
   created_at: Date;
 }
 
-const ITEM_COLUMNS = `id, youtube_id, source, title, channel_name, channel_id, description, published_at, duration_s,
+export interface TopicQueryRow {
+  topic_label: string;
+  query: string;
+  last_searched_at: Date | null;
+  found: number;
+}
+
+const ITEM_COLUMNS =`id, youtube_id, source, title, channel_name, channel_id, description, published_at, duration_s,
   view_count::float8 as view_count, like_count::float8 as like_count, thumbnail_url, embedding::text as embedding,
   score, score_parts, learning, reasons, status, created_at`;
 
@@ -316,10 +323,12 @@ export class FeedRepository {
   }
 
   /** Úklid: staré nezhlédnuté položky (publikované před víc než `days` dny) a přebytek nad `keep`. */
+  /** Úklid: nová videa kanálů po N dnech od vydání, ostatní (hledání, návody) po N dnech ve feedu; nejvýš `keep` nejlepších. */
   async prune(userId: string, days: number, keep: number): Promise<void> {
     await this.#db.query(
       `delete from feed_items where user_id = $1 and status = 'new' and (
-         published_at < now() - make_interval(days => $2)
+         (source = 'channel' and published_at < now() - make_interval(days => $2))
+         or created_at < now() - make_interval(days => $2)
          or id in (select id from feed_items where user_id = $1 and status = 'new' order by score desc offset $3))`,
       [userId, days, keep],
     );
@@ -347,6 +356,50 @@ export class FeedRepository {
   async lastRefresh(userId: string): Promise<Date | null> {
     const { rows } = await this.#db.query<{ at: Date | null }>(`select max(last_fetched_at) as at from feed_channels where user_id = $1`, [userId]);
     return rows[0]?.at ?? null;
+  }
+
+  // --- nastavení a hledání pro vzdělávací témata ----------------------------------
+
+  async learnShare(userId: string): Promise<number | null> {
+    const { rows } = await this.#db.query<{ learn_share: number }>(`select learn_share from feed_settings where user_id = $1`, [userId]);
+    return rows[0]?.learn_share ?? null;
+  }
+
+  async saveLearnShare(userId: string, share: number): Promise<void> {
+    await this.#db.query(
+      `insert into feed_settings (user_id, learn_share) values ($1, $2)
+       on conflict (user_id) do update set learn_share = excluded.learn_share, updated_at = now()`,
+      [userId, share],
+    );
+  }
+
+  async topicQueries(userId: string): Promise<TopicQueryRow[]> {
+    const { rows } = await this.#db.query<TopicQueryRow>(
+      `select topic_label, query, last_searched_at, found from feed_topic_queries where user_id = $1 order by created_at, query`,
+      [userId],
+    );
+    return rows;
+  }
+
+  async saveTopicQueries(userId: string, label: string, queries: string[]): Promise<void> {
+    for (const q of queries) {
+      await this.#db.query(
+        `insert into feed_topic_queries (user_id, topic_label, query) values ($1, $2, $3) on conflict do nothing`,
+        [userId, label, q],
+      );
+    }
+  }
+
+  async markTopicSearched(userId: string, label: string, query: string, at: Date, found: number): Promise<void> {
+    await this.#db.query(
+      `update feed_topic_queries set last_searched_at = $4, found = $5 where user_id = $1 and topic_label = $2 and query = $3`,
+      [userId, label, query, at, found],
+    );
+  }
+
+  /** Dotazy témat, která už v přehledu nejsou. */
+  async pruneTopicQueries(userId: string, keepLabels: string[]): Promise<void> {
+    await this.#db.query(`delete from feed_topic_queries where user_id = $1 and not (topic_label = any($2::text[]))`, [userId, keepLabels]);
   }
 
   // --- přání -----------------------------------------------------------------------

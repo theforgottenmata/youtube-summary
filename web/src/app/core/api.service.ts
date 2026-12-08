@@ -115,6 +115,10 @@ export class ApiService {
     return firstValueFrom(this.#http.post<{ feed: FeedState }>('/api/feed/refresh', {}));
   }
 
+  saveFeedSettings(learnShare: number): Promise<{ feed: FeedState }> {
+    return firstValueFrom(this.#http.put<{ feed: FeedState }>('/api/feed/settings', { learnShare }));
+  }
+
   feedAction(id: string, action: 'open' | 'like' | 'unlike' | 'dismiss' | 'block-channel'): Promise<{ ok: true }> {
     return firstValueFrom(this.#http.post<{ ok: true }>(`/api/feed/items/${encodeURIComponent(id)}/${action}`, {}));
   }

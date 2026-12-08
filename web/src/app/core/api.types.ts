@@ -376,6 +376,9 @@ export interface FeedState {
   lastError: string | null;
   refreshedAt: string | null;
   total: number;
+  /** Podíl vzdělávacích videí (0 = jen zábava, 1 = jen učení). */
+  learnShare: number;
+  learningAvailable: number;
   items: FeedItem[];
 }
 

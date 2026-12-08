@@ -381,6 +381,13 @@ export function createApp(options: AppOptions): Server {
         const result = await feed.refresh(userId);
         return send(res, 200, { result, feed: await feed.list(userId) });
       }
+      if (path === '/api/feed/settings') {
+        if (method === 'GET') return send(res, 200, await feed.settings(userId));
+        if (method === 'PUT') {
+          await feed.saveSettings(userId, await readJson(req));
+          return send(res, 200, { feed: await feed.list(userId) });
+        }
+      }
       if (path === '/api/feed/intent') {
         if (method === 'POST') {
           const body = (await readJson(req)) as { request?: unknown } | null;

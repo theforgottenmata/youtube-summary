@@ -152,20 +152,30 @@ export function diversify<T extends { channel_id: string | null; embedding: numb
   return out;
 }
 
+/** Výchozí podíl vzdělávacích videí (aspoň každé třetí). */
+export const DEFAULT_LEARN_SHARE = 1 / 3;
+
 /**
- * Poměr ve feedu: v každé trojici aspoň jedno vzdělávací video (pokud nějaké zbývá).
- * Jinak drží pořadí podle skóre.
+ * Poměr ve feedu: po každých n položkách je aspoň ⌊share·n⌋ vzdělávacích a aspoň ⌊(1−share)·n⌋ ostatních
+ * (pokud nějaké zbývají); jinak rozhoduje skóre. share 1 = jen vzdělávací, 0 = žádná vzdělávací.
  */
-export function withLearningShare<T extends { learning: boolean }>(sorted: T[], every = 3): T[] {
+export function withLearningShare<T extends { learning: boolean }>(sorted: T[], share = DEFAULT_LEARN_SHARE): T[] {
+  if (share >= 1) return sorted.filter((i) => i.learning);
+  if (share <= 0) return sorted.filter((i) => !i.learning);
   const learn = sorted.filter((i) => i.learning);
   const rest = sorted.filter((i) => !i.learning);
+  const position = new Map(sorted.map((item, i) => [item, i]));
   const out: T[] = [];
-  let sinceLearning = 0;
+  let learned = 0;
   while (learn.length > 0 || rest.length > 0) {
-    const forced = sinceLearning >= every - 1 && learn.length > 0;
-    const next = forced || rest.length === 0 || (learn.length > 0 && sorted.indexOf(learn[0]!) < sorted.indexOf(rest[0]!)) ? learn.shift()! : rest.shift()!;
+    const n = out.length + 1;
+    const needLearn = learned < Math.floor(share * n + 1e-9) && learn.length > 0;
+    const needRest = out.length - learned < Math.floor((1 - share) * n + 1e-9) && rest.length > 0;
+    const better = rest.length === 0 || (learn.length > 0 && position.get(learn[0]!)! < position.get(rest[0]!)!);
+    const takeLearn = needLearn || (!needRest && better);
+    const next = takeLearn ? learn.shift()! : rest.shift()!;
     out.push(next);
-    sinceLearning = next.learning ? 0 : sinceLearning + 1;
+    if (next.learning) learned++;
   }
   return out;
 }

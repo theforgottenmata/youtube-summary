@@ -40,7 +40,7 @@ after(async () => {
 beforeEach(async () => {
   await db.exec(
     `truncate videos, library_items, analysis_runs, watch_events, history_imports, video_embeddings, overview_profiles,
-     knowledge_cards, interest_profiles, recommendations, feed_items, feed_channels, feed_channel_blocks, watch_progress, intent_searches cascade`,
+     knowledge_cards, interest_profiles, recommendations, feed_items, feed_channels, feed_channel_blocks, watch_progress, intent_searches, feed_settings, feed_topic_queries cascade`,
   );
 });
 
@@ -88,6 +88,8 @@ function fakeYouTube() {
     NEWCOOK0001: { title: 'Kváskový chleba recept', channel: COOK_CH, duration: 'PT16M', published: iso(5), views: 9000 },
     FILMING0001: { title: 'Jak začít natáčet videa na mobil', channel: 'UCfilmfilmfilmfilmfilmfi', duration: 'PT11M', published: iso(30), views: 900_000 },
     FILMING0002: { title: 'Kamera pro začátečníky: první video', channel: 'UCfilmfilmfilmfilmfilmfi', duration: 'PT48M', published: iso(60), views: 200_000 },
+    SEARCHCLB01: { title: 'Hangboard technika pro začátečníky', channel: 'UCcoachcoachcoachcoachco', duration: 'PT18M', published: iso(400), views: 120_000 },
+    SEARCHCLB02: { title: 'Boulder úchop vysvětlení', channel: 'UCcoachcoachcoachcoachco', duration: 'PT25M', published: iso(200), views: 500 }, // málo zhlédnutí
     FILMING0003: { title: 'Natáčení inspirace vlog', channel: 'UCvlogvlogvlogvlogvlogvl', duration: 'PT9M', published: iso(20), views: 40_000 },
   };
   const uploads: Record<string, string[]> = {
@@ -108,6 +110,9 @@ function fakeYouTube() {
       return Response.json({ items: ids.map((id) => ({ contentDetails: { videoId: id, videoPublishedAt: videos[id]?.published ?? iso(3) } })) });
     }
     if (resource === 'search') {
+      if (/hangboard|climb/i.test(url.searchParams.get('q') ?? '')) {
+        return Response.json({ items: ['SEARCHCLB01', 'SEARCHCLB02'].map((videoId) => ({ id: { kind: 'youtube#video', videoId } })) });
+      }
       return Response.json({ items: ['FILMING0001', 'FILMING0002', 'FILMING0003'].map((videoId) => ({ id: { kind: 'youtube#video', videoId } })) });
     }
     const ids = (url.searchParams.get('id') ?? '').split(',');
@@ -156,7 +161,7 @@ const CONCEPTS: Array<[number, RegExp]> = [
 ];
 
 let now = NOW;
-async function setup(geminiResponses: unknown[] = []) {
+async function setup(geminiResponses: unknown[] = [], learnLabels: string[] = []) {
   now = NOW;
   await repo.importWatchHistory(USER, 'historie', history());
   const embedder = new ConceptEmbedder(CONCEPTS);
@@ -166,6 +171,10 @@ async function setup(geminiResponses: unknown[] = []) {
   await new OverviewService({ overview: overviewRepo, embeddingModel: embedder.model, labeler, client: null, now: () => now }).rebuild(USER);
   const yt = fakeYouTube();
   const gemini = fakeGemini(geminiResponses);
+  if (learnLabels.length > 0) {
+    const latest = await overviewRepo.latestProfile(USER);
+    await overviewRepo.setTopicKinds(latest!.topics.map((t) => ({ id: t.id, kind: learnLabels.includes(t.label) ? 'learn' : 'fun' })));
+  }
   const feed = new FeedService({
     feed: feedRepo,
     overview: overviewRepo,
@@ -226,12 +235,57 @@ test('poměr: v každé trojici aspoň jedno vzdělávací video, jinak pořadí
   const l = (id: string) => ({ id, learning: true });
   const out = withLearningShare([f('f1'), f('f2'), f('f3'), f('f4'), l('L1'), f('f5'), l('L2')]);
   assert.deepEqual(out.map((x) => x.id), ['f1', 'f2', 'L1', 'f3', 'f4', 'L2', 'f5']);
-  // Vzdělávací videa nahoře zůstávají nahoře; bez vzdělávacích se nic nemění.
-  assert.deepEqual(withLearningShare([l('L1'), l('L2'), f('f1')]).map((x) => x.id), ['L1', 'L2', 'f1']);
+  // Poměr platí oběma směry: i při lepších vzdělávacích je mezi nimi zábava; bez vzdělávacích se nic nemění.
+  assert.deepEqual(withLearningShare([l('L1'), l('L2'), l('L3'), f('f1')]).map((x) => x.id), ['L1', 'f1', 'L2', 'L3']);
   assert.deepEqual(withLearningShare([f('a'), f('b'), f('c')]).map((x) => x.id), ['a', 'b', 'c']);
 });
 
+test('poměr podle nastavení: 70 % učení, jen učení, jen zábava', () => {
+  const f = (id: string) => ({ id, learning: false });
+  const l = (id: string) => ({ id, learning: true });
+  const items = [f('f1'), f('f2'), f('f3'), l('L1'), l('L2'), l('L3'), l('L4'), l('L5'), f('f4'), l('L6')];
+  const out = withLearningShare(items, 0.7).map((x) => x.id);
+  assert.deepEqual(out.slice(0, 10), ['f1', 'L1', 'L2', 'f2', 'L3', 'L4', 'f3', 'L5', 'L6', 'f4']);
+  assert.deepEqual(withLearningShare(items, 1).map((x) => x.id), ['L1', 'L2', 'L3', 'L4', 'L5', 'L6']);
+  assert.deepEqual(withLearningShare(items, 0).map((x) => x.id), ['f1', 'f2', 'f3', 'f4']);
+});
+
 describe('feed', () => {
+  test('vzdělávací témata: hledání mimo kanály podle podílu, střídání dotazů, nastavení', async () => {
+    const queries = { topics: [{ index: 0, queries: ['hangboard training', 'climbing technique'] }] };
+    const { feed, yt, gemini } = await setup([modelResponse(queries)], ['Lezení']);
+    const result = await feed.refresh(USER);
+    assert.equal(result.topicSearches, 1, 'jedno vzdělávací téma = jedno hledání');
+    assert.equal(yt.calls.filter((c) => c === 'search').length, 1);
+    assert.match(JSON.stringify(gemini.bodies[0]), /Lezení/);
+    let list = await feed.list(USER);
+    const found = list.items.find((i) => i.youtubeId === 'SEARCHCLB01');
+    assert.ok(found, 'video z hledání je ve feedu');
+    assert.equal(found!.source, 'topic');
+    assert.equal(found!.learning, true);
+    assert.ok(!list.items.some((i) => i.youtubeId === 'SEARCHCLB02'), 'málo zhlédnutí');
+
+    // Do druhého dne se téma znovu nehledá; pak přijde na řadu druhý dotaz.
+    await feed.refresh(USER);
+    assert.equal(yt.calls.filter((c) => c === 'search').length, 1);
+    now = new Date(NOW.getTime() + 2 * DAY);
+    await feed.refresh(USER);
+    const searches = yt.calls.filter((c) => c === 'search').length;
+    assert.equal(searches, 2);
+
+    // Nastavení: jen učení → jen vzdělávací videa; jen zábava → žádná a žádné hledání.
+    await feed.saveSettings(USER, { learnShare: 1 });
+    list = await feed.list(USER);
+    assert.equal(list.learnShare, 1);
+    assert.ok(list.items.length > 0 && list.items.every((i) => i.learning));
+    await feed.saveSettings(USER, { learnShare: 0 });
+    list = await feed.list(USER);
+    assert.ok(list.items.length > 0 && list.items.every((i) => !i.learning));
+    now = new Date(NOW.getTime() + 20 * DAY);
+    assert.equal((await feed.refresh(USER)).topicSearches, 0);
+    await assert.rejects(feed.saveSettings(USER, { learnShare: 2 }), /od 0 do 1/);
+  });
+
   test('nová videa od oblíbených kanálů: bez Shorts, starých a viděných; řazení a důvody', async () => {
     const { feed, yt } = await setup();
     const result = await feed.refresh(USER);
