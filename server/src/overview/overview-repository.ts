@@ -51,6 +51,8 @@ export interface OverviewTopicRow {
   last_watched_at: Date | null;
   trend: Trend;
   kind: 'learn' | 'fun' | null;
+  /** Druh zvolil uživatel (ne model). */
+  kind_manual: boolean;
   monthly: Record<string, number>;
   channels: Array<{ name: string; count: number }>;
   centroid: number[];
@@ -242,6 +244,17 @@ export class OverviewRepository {
         );
       }
       await tx.query(`delete from knowledge_cards where user_id = $1 and topic_id is null`, [userId]);
+      // Ruční volba učení/zábava se přenese na nejpodobnější nové téma.
+      for (const [i, t] of topics.entries()) {
+        await tx.query(
+          `update overview_topics set kind = c.kind, kind_manual = true
+             from (select kind from topic_kind_choices
+                    where user_id = $2 and 1 - (centroid <=> $3::vector) >= $4
+                    order by centroid <=> $3::vector limit 1) c
+            where overview_topics.id = $1`,
+          [topicIds[i], userId, vectorLiteral(t.centroid), CARD_CARRY_OVER_SIMILARITY],
+        );
+      }
       return profileId;
     });
   }
@@ -283,7 +296,7 @@ export class OverviewRepository {
     if (!profile) return null;
     const topics = await this.#db.query<Omit<OverviewTopicRow, 'centroid'> & { centroid: string }>(
       `select t.id, t.position, t.label, t.video_count, t.watch_count, t.share, t.first_watched_at, t.last_watched_at,
-              t.trend, t.kind, t.monthly, t.channels, t.centroid::text as centroid, t.example_video_ids,
+              t.trend, t.kind, t.kind_manual, t.monthly, t.channels, t.centroid::text as centroid, t.example_video_ids,
               count(v.current_analysis_run_id)::int as analyzed_count,
               count(n.analysis_run_id)::int as notes_count
          from overview_topics t
@@ -300,6 +313,24 @@ export class OverviewRepository {
 
   async setTopicKinds(items: Array<{ id: string; kind: 'learn' | 'fun' | null }>): Promise<void> {
     for (const i of items) await this.#db.query(`update overview_topics set kind = $2 where id = $1`, [i.id, i.kind]);
+  }
+
+  /** Ruční volba druhu tématu; zapamatuje se i pro budoucí přepočty (podle centroidu). */
+  async setTopicKindManual(userId: string, topic: OverviewTopicRow, kind: 'learn' | 'fun'): Promise<void> {
+    await this.#db.transaction(async (tx) => {
+      await tx.query(`update overview_topics set kind = $2, kind_manual = true where id = $1`, [topic.id, kind]);
+      await tx.query(`delete from topic_kind_choices where user_id = $1 and 1 - (centroid <=> $2::vector) >= $3`, [
+        userId,
+        vectorLiteral(topic.centroid),
+        CARD_CARRY_OVER_SIMILARITY,
+      ]);
+      await tx.query(`insert into topic_kind_choices (user_id, label, centroid, kind) values ($1, $2, $3::vector, $4)`, [
+        userId,
+        topic.label,
+        vectorLiteral(topic.centroid),
+        kind,
+      ]);
+    });
   }
 
   async findTopic(userId: string, topicId: string): Promise<OverviewTopicRow | null> {

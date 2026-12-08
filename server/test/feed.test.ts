@@ -40,7 +40,7 @@ after(async () => {
 beforeEach(async () => {
   await db.exec(
     `truncate videos, library_items, analysis_runs, watch_events, history_imports, video_embeddings, overview_profiles,
-     knowledge_cards, interest_profiles, recommendations, feed_items, feed_channels, feed_channel_blocks, watch_progress, intent_searches, feed_settings, feed_topic_queries cascade`,
+     knowledge_cards, interest_profiles, recommendations, feed_items, feed_channels, feed_channel_blocks, watch_progress, intent_searches, feed_settings, feed_topic_queries, topic_kind_choices, learning_goals cascade`,
   );
 });
 
@@ -251,6 +251,37 @@ test('poměr podle nastavení: 70 % učení, jen učení, jen zábava', () => {
 });
 
 describe('feed', () => {
+  test('co je učení: ruční druh tématu přežije přepočet, vlastní cíl je vzdělávací a hledají se k němu videa', async () => {
+    const queries = { topics: [{ index: 0, queries: ['filming for beginners'] }, { index: 1, queries: ['hangboard training'] }] };
+    const { feed, embedder } = await setup([modelResponse(queries)]);
+    const overviewRepo = new OverviewRepository(db);
+    const overview = new OverviewService({ overview: overviewRepo, embeddingModel: embedder.model, labeler, client: null, now: () => now });
+    const climbing = (await overviewRepo.latestProfile(USER))!.topics.find((t) => t.label === 'Lezení')!;
+    await assert.rejects(overview.setTopicKind(USER, climbing.id, 'nevím'), /learn/);
+    await overview.setTopicKind(USER, climbing.id, 'learn');
+    await overview.rebuild(USER);
+    const after = (await overviewRepo.latestProfile(USER))!.topics;
+    assert.notEqual(after.find((t) => t.label === 'Lezení')!.id, climbing.id, 'přepočet vytvořil nová témata');
+    assert.deepEqual(
+      after.map((t) => [t.label, t.kind, t.kind_manual]),
+      after.map((t) => [t.label, t.label === 'Lezení' ? 'learn' : null, t.label === 'Lezení']),
+    );
+
+    const settings = await feed.addGoal(USER, '  natáčení   videí ');
+    assert.deepEqual(settings.goals.map((g) => g.label), ['natáčení videí']);
+    await assert.rejects(feed.addGoal(USER, 'natáčení videí'), /už máš/);
+    const result = await feed.refresh(USER); // běží na pozadí po přidání cíle
+    assert.ok(result.topicSearches >= 1);
+    const list = await feed.list(USER);
+    const filming = list.items.find((i) => i.youtubeId === 'FILMING0001');
+    assert.ok(filming, 'video k cíli je ve feedu');
+    assert.equal(filming!.learning, true);
+    assert.ok(filming!.reasons.includes('Téma: natáčení videí'));
+
+    await feed.deleteGoal(USER, settings.goals[0]!.id);
+    assert.equal((await feed.list(USER)).items.find((i) => i.youtubeId === 'FILMING0001')?.learning ?? false, false);
+  });
+
   test('vzdělávací témata: hledání mimo kanály podle podílu, střídání dotazů, nastavení', async () => {
     const queries = { topics: [{ index: 0, queries: ['hangboard training', 'climbing technique'] }] };
     const { feed, yt, gemini } = await setup([modelResponse(queries)], ['Lezení']);

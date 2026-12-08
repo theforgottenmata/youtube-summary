@@ -388,6 +388,13 @@ export function createApp(options: AppOptions): Server {
           return send(res, 200, { feed: await feed.list(userId) });
         }
       }
+      if (method === 'POST' && path === '/api/feed/goals') {
+        const body = (await readJson(req)) as { label?: unknown } | null;
+        return send(res, 200, await feed.addGoal(userId, body?.label));
+      }
+      if (method === 'DELETE' && (match = path.match(new RegExp(`^/api/feed/goals/(${UUID})$`)))) {
+        return send(res, 200, await feed.deleteGoal(userId, match[1]!));
+      }
       if (path === '/api/feed/intent') {
         if (method === 'POST') {
           const body = (await readJson(req)) as { request?: unknown } | null;
@@ -415,6 +422,13 @@ export function createApp(options: AppOptions): Server {
       }
       if (method === 'GET' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})$`)))) {
         return send(res, 200, await overview.topic(userId, match[1]!));
+      }
+      if (method === 'PUT' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})/kind$`)))) {
+        const body = (await readJson(req)) as { kind?: unknown } | null;
+        await overview.setTopicKind(userId, match[1]!, body?.kind);
+        // Feed hned přepočítá, co je učení; nové vzdělávací téma dohledá na pozadí.
+        await options.feed?.learningChanged(userId, body?.kind === 'learn');
+        return send(res, 200, await overview.state(userId));
       }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/overview/topics/(${UUID})/card$`)))) {
         await overview.refreshCard(userId, match[1]!);

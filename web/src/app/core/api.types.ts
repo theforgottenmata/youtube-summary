@@ -286,6 +286,8 @@ export interface OverviewTopicSummary {
   lastWatchedAt: string | null;
   trend: Trend;
   kind: 'learn' | 'fun' | null;
+  /** Druh zvolil uživatel. */
+  kindManual: boolean;
   /** Zhlédnutí po měsících, zarovnané s `months`. */
   monthly: number[];
   channels: Array<{ name: string; count: number }>;
@@ -380,6 +382,17 @@ export interface FeedState {
   learnShare: number;
   learningAvailable: number;
   items: FeedItem[];
+}
+
+export interface LearningGoal {
+  id: string;
+  label: string;
+  createdAt: string;
+}
+
+export interface FeedSettings {
+  learnShare: number;
+  goals: LearningGoal[];
 }
 
 export interface IntentPick {

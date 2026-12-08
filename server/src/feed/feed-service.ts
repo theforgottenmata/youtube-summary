@@ -7,7 +7,7 @@ import { MAX_BATCH, type TextEmbedder } from '../gemini/embeddings.ts';
 import type { GeminiClient } from '../gemini/client.ts';
 import { extractModelOutput } from '../gemini/response.ts';
 import type { OverviewRepository } from '../overview/overview-repository.ts';
-import { candidateText, type FeedCandidate, type FeedItemRow, type FeedRepository, type IntentRow, type TopicQueryRow } from './feed-repository.ts';
+import { candidateText, type FeedCandidate, type FeedItemRow, type FeedRepository, type IntentRow, type LearningGoalRow, type TopicQueryRow } from './feed-repository.ts';
 import { generateTopicQueries } from './topic-queries.ts';
 import { DEFAULT_LEARN_SHARE, diversify, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
 
@@ -29,6 +29,8 @@ const QUERY_REPEAT_MS = 7 * DAY;
 /** Vzdělávací video z hledání může být starší (návody nestárnou), ale ne pravěk. */
 const TOPIC_MAX_AGE_DAYS = 3 * 365;
 const TOPIC_MIN_VIEWS = 1000;
+const GOAL_WEIGHT = 0.8;
+const MAX_GOALS = 20;
 
 /** Kolik hledání (po 100 jednotkách kvóty) na jednu obnovu podle podílu učení. */
 export function topicSearchBudget(share: number): number {
@@ -254,12 +256,16 @@ export class FeedService {
   async #searchLearningTopics(userId: string, youtube: YouTubeClient, now: Date, candidates: FeedCandidate[]): Promise<number> {
     const budget = topicSearchBudget(await this.learnShare(userId));
     if (budget === 0) return 0;
-    const overview = await this.#overview.latestProfile(userId);
-    const learn = (overview?.topics ?? [])
-      .filter((t) => t.kind === 'learn')
-      .map((t) => ({ t, w: t.share * (TREND_FACTOR[t.trend] ?? 1) }))
-      .sort((a, b) => b.w - a.w)
-      .map(({ t }) => t);
+    const [overview, goals] = await Promise.all([this.#overview.latestProfile(userId), this.#repo.goals(userId)]);
+    // Vlastní cíle napřed, pak vzdělávací témata podle váhy.
+    const learn: Array<{ label: string; example_video_ids: string[] }> = [
+      ...goals.map((g) => ({ label: g.label, example_video_ids: [] })),
+      ...(overview?.topics ?? [])
+        .filter((t) => t.kind === 'learn')
+        .map((t) => ({ t, w: t.share * (TREND_FACTOR[t.trend] ?? 1) }))
+        .sort((a, b) => b.w - a.w)
+        .map(({ t }) => t),
+    ];
     if (learn.length === 0) return 0;
     await this.#repo.pruneTopicQueries(userId, learn.map((t) => t.label));
 
@@ -304,7 +310,52 @@ export class FeedService {
   }
 
   async settings(userId: string) {
-    return { learnShare: await this.learnShare(userId) };
+    const [learnShare, goals] = await Promise.all([this.learnShare(userId), this.#repo.goals(userId)]);
+    return { learnShare, goals: goals.map((g) => ({ id: g.id, label: g.label, createdAt: g.created_at })) };
+  }
+
+  /** Vlastní vzdělávací cíl („natáčení videí“): počítá se jako vzdělávací téma a hledají se k němu videa. */
+  async addGoal(userId: string, rawLabel: unknown) {
+    const label = typeof rawLabel === 'string' ? rawLabel.replace(/\s+/g, ' ').trim() : '';
+    if (label.length < 2 || label.length > 80) throw new FeedError('INVALID_GOAL', 'Napiš, co se chceš učit (2 až 80 znaků).');
+    const embedder = this.#requireEmbedder();
+    if ((await this.#repo.goals(userId)).length >= MAX_GOALS) throw new FeedError('TOO_MANY_GOALS', `Cílů může být nejvýš ${MAX_GOALS}.`);
+    const [vector] = await embedder.embedDocuments([label]);
+    const id = await this.#repo.addGoal(userId, label, vector!, embedder.model);
+    if (!id) throw new FeedError('DUPLICATE_GOAL', 'Takový cíl už máš.', 409);
+    await this.learningChanged(userId, true);
+    return this.settings(userId);
+  }
+
+  async deleteGoal(userId: string, id: string) {
+    if (!(await this.#repo.deleteGoal(userId, id))) throw new FeedError('NOT_FOUND', 'Cíl neexistuje.', 404);
+    await this.learningChanged(userId, false);
+    return this.settings(userId);
+  }
+
+  /** Změnilo se, co je učení: přepočet pořadí; u nového vzdělávacího obsahu dohledání videí na pozadí. */
+  async learningChanged(userId: string, search: boolean): Promise<void> {
+    if (!this.#embedder) return;
+    await this.rescore(userId);
+    if (search && this.#youtube && !this.#running) {
+      this.refresh(userId).catch((error: unknown) => this.#log('Feed se nepodařilo obnovit', { error: String(error) }));
+    }
+  }
+
+  /** Cíle s embeddingem aktuálního modelu (po změně modelu se přepočítají). */
+  async #goalsWithEmbedding(userId: string): Promise<LearningGoalRow[]> {
+    const goals = await this.#repo.goals(userId);
+    const embedder = this.#embedder;
+    if (!embedder) return [];
+    const stale = goals.filter((g) => !g.embedding || g.embedding_model !== embedder.model);
+    if (stale.length > 0) {
+      const vectors = await embedder.embedDocuments(stale.map((g) => g.label));
+      for (const [i, g] of stale.entries()) {
+        await this.#repo.saveGoalEmbedding(g.id, vectors[i]!, embedder.model);
+        g.embedding = vectors[i]!;
+      }
+    }
+    return goals;
   }
 
   /** Uloží podíl učení. Když vzroste, na pozadí dohledá vzdělávací videa. */
@@ -333,12 +384,13 @@ export class FeedService {
   /** Kontext vkusu: témata (dlouhodobá i aktuální), kanály, 👍/👎. */
   async #context(userId: string): Promise<ScoringContext> {
     const now = this.#now();
-    const [overview, current, stats, known, feedback] = await Promise.all([
+    const [overview, current, stats, known, feedback, goals] = await Promise.all([
       this.#overview.latestProfile(userId),
       this.#discover.latestProfile(userId),
       this.#repo.channelStats(userId, now),
       this.#repo.channels(userId),
       this.#repo.feedbackVectors(userId),
+      this.#goalsWithEmbedding(userId),
     ]);
     const topics: TasteTopic[] = [];
     const longTerm = (overview?.topics ?? []).map((t) => ({ t, w: t.share * (TREND_FACTOR[t.trend] ?? 1) }));
@@ -346,6 +398,8 @@ export class FeedService {
     for (const { t, w } of longTerm) {
       topics.push({ label: t.label, centroid: t.centroid, weight: w / maxLong, current: false, learning: t.kind === null ? null : t.kind === 'learn' });
     }
+    // Vlastní cíle: vzdělávací, se silnou vahou (uživatel o ně výslovně stojí).
+    for (const g of goals) topics.push({ label: g.label, centroid: g.embedding!, weight: GOAL_WEIGHT, current: false, learning: true });
     const maxCurrent = Math.max(1e-9, ...(current?.topics ?? []).map((t) => t.weight));
     for (const t of current?.topics ?? []) {
       // Druh aktuálního tématu podle nejbližšího dlouhodobého.

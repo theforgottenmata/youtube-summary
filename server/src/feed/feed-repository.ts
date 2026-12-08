@@ -68,7 +68,15 @@ export interface TopicQueryRow {
   found: number;
 }
 
-const ITEM_COLUMNS =`id, youtube_id, source, title, channel_name, channel_id, description, published_at, duration_s,
+export interface LearningGoalRow {
+  id: string;
+  label: string;
+  embedding: number[] | null;
+  embedding_model: string | null;
+  created_at: Date;
+}
+
+const ITEM_COLUMNS = `id, youtube_id, source, title, channel_name, channel_id, description, published_at, duration_s,
   view_count::float8 as view_count, like_count::float8 as like_count, thumbnail_url, embedding::text as embedding,
   score, score_parts, learning, reasons, status, created_at`;
 
@@ -400,6 +408,35 @@ export class FeedRepository {
   /** Dotazy témat, která už v přehledu nejsou. */
   async pruneTopicQueries(userId: string, keepLabels: string[]): Promise<void> {
     await this.#db.query(`delete from feed_topic_queries where user_id = $1 and not (topic_label = any($2::text[]))`, [userId, keepLabels]);
+  }
+
+  // --- vlastní vzdělávací cíle ------------------------------------------------------
+
+  async goals(userId: string): Promise<LearningGoalRow[]> {
+    const { rows } = await this.#db.query<Omit<LearningGoalRow, 'embedding'> & { embedding: string | null }>(
+      `select id, label, embedding::text as embedding, embedding_model, created_at from learning_goals where user_id = $1 order by created_at`,
+      [userId],
+    );
+    return rows.map((r) => ({ ...r, embedding: r.embedding ? parseVector(r.embedding) : null }));
+  }
+
+  /** null, když cíl se stejným názvem už existuje. */
+  async addGoal(userId: string, label: string, embedding: number[], model: string): Promise<string | null> {
+    const { rows } = await this.#db.query<{ id: string }>(
+      `insert into learning_goals (user_id, label, embedding, embedding_model) values ($1, $2, $3::vector, $4)
+       on conflict (user_id, label) do nothing returning id`,
+      [userId, label, vectorLiteral(embedding), model],
+    );
+    return rows[0]?.id ?? null;
+  }
+
+  async saveGoalEmbedding(id: string, embedding: number[], model: string): Promise<void> {
+    await this.#db.query(`update learning_goals set embedding = $2::vector, embedding_model = $3 where id = $1`, [id, vectorLiteral(embedding), model]);
+  }
+
+  async deleteGoal(userId: string, id: string): Promise<boolean> {
+    const res = await this.#db.query(`delete from learning_goals where user_id = $1 and id = $2`, [userId, id]);
+    return (res.affectedRows ?? 0) > 0;
   }
 
   // --- přání -----------------------------------------------------------------------

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '
 import { FormsModule } from '@angular/forms';
 import { ApiService, errorMessage } from '../core/api.service';
 import { formatNumber, formatTime, hideImage } from '../core/format';
-import type { FeedItem, FeedState, Intent } from '../core/api.types';
+import type { FeedItem, FeedSettings, FeedState, Intent, OverviewTopicSummary as OverviewTopic } from '../core/api.types';
 
 /** „před 3 dny“ apod. */
 export function ago(date: string | null, now = Date.now()): string {
@@ -118,6 +118,46 @@ export function views(n: number | null): string {
           }
         </div>
 
+        <details class="learning" (toggle)="learningToggled($event)">
+          <summary class="small">Co je pro mě učení</summary>
+          @if (learningError()) { <p class="notice error" role="alert">{{ learningError() }}</p> }
+          <div class="learning-body">
+            <section>
+              <h3 class="small">Témata z Přehledu</h3>
+              @if (topics() === null) { <p class="small muted">Načítám…</p> }
+              @else if (topics()!.length === 0) { <p class="small muted">Přehled zatím nemá témata.</p> }
+              <ul class="kinds">
+                @for (t of topics() ?? []; track t.id) {
+                  <li>
+                    <span class="kind-label">{{ t.label }} <span class="muted">{{ pct(t.share) }}</span></span>
+                    <span class="seg" role="group" [attr.aria-label]="'Druh tématu ' + t.label">
+                      <button type="button" class="chip" [class.on]="t.kind === 'learn'" [attr.aria-pressed]="t.kind === 'learn'" [disabled]="busy()" (click)="setKind(t, 'learn')">učení</button>
+                      <button type="button" class="chip" [class.on]="t.kind === 'fun'" [attr.aria-pressed]="t.kind === 'fun'" [disabled]="busy()" (click)="setKind(t, 'fun')">zábava</button>
+                    </span>
+                    <span class="small muted origin">{{ t.kindManual ? 'tvoje volba' : t.kind ? 'odhad modelu' : 'nezařazeno' }}</span>
+                  </li>
+                }
+              </ul>
+            </section>
+            <section>
+              <h3 class="small">Co se chci učit</h3>
+              <p class="small muted">I věci, které zatím nesleduješ. Feed k nim hledá videa a počítá je jako učení.</p>
+              <div class="recent">
+                @for (g of goals(); track g.id) {
+                  <span class="chip on goal">{{ g.label }}
+                    <button type="button" class="x" [disabled]="busy()" (click)="deleteGoal(g.id)" [attr.aria-label]="'Odebrat ' + g.label">×</button>
+                  </span>
+                }
+              </div>
+              <form class="intent-row goal-form" (submit)="addGoal(); $event.preventDefault()">
+                <input type="text" name="goal" maxlength="80" placeholder="např. natáčení videí, angličtina, investování" aria-label="Co se chceš učit"
+                  [ngModel]="goalText()" (ngModelChange)="goalText.set($event)" />
+                <button type="submit" [disabled]="busy() || goalText().trim().length < 2">Přidat</button>
+              </form>
+            </section>
+          </div>
+        </details>
+
         @if (s.items.length === 0 && !s.running) {
           <p class="muted">Zatím žádná videa. Dej „Obnovit“: feed vezme nová videa od kanálů, které sleduješ, výsledky hledání pro vzdělávací témata a doporučení z Objevuj.</p>
         }
@@ -163,6 +203,19 @@ export function views(n: number | null): string {
     .chip { font: inherit; font-size: 0.8125rem; padding: 0.125rem 0.5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--fg); cursor: pointer; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chip:hover { border-color: var(--accent); }
     .mix { display: flex; gap: 0.375rem; align-items: center; flex-wrap: wrap; margin: 0 0 1rem; }
+    .learning { margin: -0.5rem 0 1rem; }
+    .learning summary { cursor: pointer; color: var(--accent); width: fit-content; }
+    .learning-body { display: grid; gap: 1rem; margin-top: 0.5rem; padding: 0.75rem; border: 1px solid var(--border); border-radius: 0.5rem; }
+    .learning h3 { margin: 0 0 0.375rem; }
+    .kinds { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+    .kinds li { display: grid; grid-template-columns: 1fr auto 7rem; gap: 0.5rem; align-items: center; }
+    .kind-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .seg { display: inline-flex; gap: 0.25rem; }
+    .origin { text-align: right; }
+    .goal { display: inline-flex; gap: 0.25rem; align-items: center; cursor: default; }
+    .x { background: none; border: 0; padding: 0 0.125rem; color: inherit; cursor: pointer; font: inherit; }
+    .goal-form { margin-top: 0.5rem; max-width: 32rem; }
+    @media (max-width: 600px) { .kinds li { grid-template-columns: 1fr auto; } .origin { display: none; } }
     .chip.on { border-color: var(--accent); background: var(--accent); color: var(--accent-fg, #fff); }
     .picks { margin-bottom: 2rem; padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
     .picks-head { display: flex; justify-content: space-between; gap: 1rem; align-items: start; }
@@ -206,6 +259,12 @@ export class FeedPage {
   protected readonly error = signal<string | null>(null);
   protected readonly refreshing = signal(false);
   protected readonly savingMix = signal(false);
+  protected readonly topics = signal<OverviewTopic[] | null>(null);
+  protected readonly goals = signal<FeedSettings['goals']>([]);
+  protected readonly goalText = signal('');
+  protected readonly busy = signal(false);
+  protected readonly learningError = signal<string | null>(null);
+  #learningLoaded = false;
   protected readonly mixes = [
     { share: 0, label: 'Jen zábava', title: 'Žádná vzdělávací videa a žádné hledání návodů' },
     { share: 0.33, label: '⅓ učení', title: 'Aspoň každé třetí video vzdělávací (výchozí)' },
@@ -244,6 +303,59 @@ export class FeedPage {
       this.intentError.set(errorMessage(error));
     } finally {
       this.finding.set(false);
+    }
+  }
+
+  protected pct(share: number): string {
+    return `${Math.round(share * 100)} %`;
+  }
+
+  protected learningToggled(event: Event): void {
+    if (!(event.target as HTMLDetailsElement).open || this.#learningLoaded) return;
+    this.#learningLoaded = true;
+    void this.#learning(async () => {
+      const [overview, settings] = await Promise.all([this.#api.overview(), this.#api.feedSettings()]);
+      this.topics.set(overview.topics);
+      this.goals.set(settings.goals);
+    }).then(() => {
+      if (this.learningError()) this.#learningLoaded = false;
+    });
+  }
+
+  protected setKind(topic: OverviewTopic, kind: 'learn' | 'fun'): Promise<void> {
+    if (topic.kind === kind && topic.kindManual) return Promise.resolve();
+    return this.#learning(async () => {
+      this.topics.set((await this.#api.setTopicKind(topic.id, kind)).topics);
+      await this.#load();
+    });
+  }
+
+  protected addGoal(): Promise<void> {
+    const label = this.goalText().trim();
+    if (label.length < 2) return Promise.resolve();
+    return this.#learning(async () => {
+      this.goals.set((await this.#api.addLearningGoal(label)).goals);
+      this.goalText.set('');
+      await this.#load();
+    });
+  }
+
+  protected deleteGoal(id: string): Promise<void> {
+    return this.#learning(async () => {
+      this.goals.set((await this.#api.deleteLearningGoal(id)).goals);
+      await this.#load();
+    });
+  }
+
+  async #learning(action: () => Promise<void>): Promise<void> {
+    this.busy.set(true);
+    this.learningError.set(null);
+    try {
+      await action();
+    } catch (error) {
+      this.learningError.set(errorMessage(error));
+    } finally {
+      this.busy.set(false);
     }
   }
 

@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 import type {
   Ask,
   FeedState,
+  FeedSettings,
   Intent,
   OverviewState,
   OverviewTopicDetail,
@@ -117,6 +118,22 @@ export class ApiService {
 
   saveFeedSettings(learnShare: number): Promise<{ feed: FeedState }> {
     return firstValueFrom(this.#http.put<{ feed: FeedState }>('/api/feed/settings', { learnShare }));
+  }
+
+  feedSettings(): Promise<FeedSettings> {
+    return firstValueFrom(this.#http.get<FeedSettings>('/api/feed/settings'));
+  }
+
+  addLearningGoal(label: string): Promise<FeedSettings> {
+    return firstValueFrom(this.#http.post<FeedSettings>('/api/feed/goals', { label }));
+  }
+
+  deleteLearningGoal(id: string): Promise<FeedSettings> {
+    return firstValueFrom(this.#http.delete<FeedSettings>(`/api/feed/goals/${encodeURIComponent(id)}`));
+  }
+
+  setTopicKind(id: string, kind: 'learn' | 'fun'): Promise<OverviewState> {
+    return firstValueFrom(this.#http.put<OverviewState>(`/api/overview/topics/${encodeURIComponent(id)}/kind`, { kind }));
   }
 
   feedAction(id: string, action: 'open' | 'like' | 'unlike' | 'dismiss' | 'block-channel'): Promise<{ ok: true }> {

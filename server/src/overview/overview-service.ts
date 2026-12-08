@@ -569,6 +569,14 @@ export class OverviewService {
 
   // --- čtení --------------------------------------------------------------------------
 
+  /** Uživatel sám určí, jestli je téma učení, nebo zábava (přednost před modelem, přežije přepočet). */
+  async setTopicKind(userId: string, topicId: string, kind: unknown): Promise<void> {
+    if (kind !== 'learn' && kind !== 'fun') throw new OverviewError('INVALID_KIND', 'Druh tématu musí být „learn“, nebo „fun“.');
+    const topic = await this.#repo.findTopic(userId, topicId);
+    if (!topic) throw new OverviewError('NOT_FOUND', 'Téma neexistuje (přehled se mezitím možná přepočítal).', 404);
+    await this.#repo.setTopicKindManual(userId, topic, kind);
+  }
+
   async state(userId: string) {
     const latest = await this.#repo.latestProfile(userId);
     const cards = latest ? await this.#repo.listCards(userId) : [];
@@ -673,6 +681,7 @@ function topicDto(t: OverviewTopicRow, months: string[]) {
     lastWatchedAt: t.last_watched_at,
     trend: t.trend,
     kind: t.kind,
+    kindManual: t.kind_manual,
     monthly: months.map((m) => t.monthly[m] ?? 0),
     channels: t.channels,
     analyzedCount: t.analyzed_count,
