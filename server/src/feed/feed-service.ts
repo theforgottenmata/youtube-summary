@@ -314,7 +314,7 @@ export class FeedService {
     return { learnShare, goals: goals.map((g) => ({ id: g.id, label: g.label, createdAt: g.created_at })) };
   }
 
-  /** Vlastní vzdělávací cíl („natáčení videí“): počítá se jako vzdělávací téma a hledají se k němu videa. */
+  /** Vlastní vzdělávací cíl uživatele (téma, které zatím nesleduje): počítá se jako vzdělávací téma a hledají se k němu videa. */
   async addGoal(userId: string, rawLabel: unknown) {
     const label = typeof rawLabel === 'string' ? rawLabel.replace(/\s+/g, ' ').trim() : '';
     if (label.length < 2 || label.length > 80) throw new FeedError('INVALID_GOAL', 'Napiš, co se chceš učit (2 až 80 znaků).');

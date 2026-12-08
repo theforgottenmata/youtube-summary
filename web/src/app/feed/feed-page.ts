@@ -150,7 +150,7 @@ export function views(n: number | null): string {
                 }
               </div>
               <form class="intent-row goal-form" (submit)="addGoal(); $event.preventDefault()">
-                <input type="text" name="goal" maxlength="80" placeholder="např. natáčení videí, angličtina, investování" aria-label="Co se chceš učit"
+                <input type="text" name="goal" maxlength="80" placeholder="Téma nebo dovednost, kterou se chceš naučit" aria-label="Co se chceš učit"
                   [ngModel]="goalText()" (ngModelChange)="goalText.set($event)" />
                 <button type="submit" [disabled]="busy() || goalText().trim().length < 2">Přidat</button>
               </form>
