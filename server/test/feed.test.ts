@@ -13,7 +13,7 @@ import { OverviewRepository } from '../src/overview/overview-repository.ts';
 import { OverviewService } from '../src/overview/overview-service.ts';
 import { channelKeyFromUrl, FeedRepository } from '../src/feed/feed-repository.ts';
 import { FeedService } from '../src/feed/feed-service.ts';
-import { diversify, relevance } from '../src/feed/scoring.ts';
+import { diversify, relevance, scoreItem } from '../src/feed/scoring.ts';
 import { ImportService } from '../src/import/import-service.ts';
 import { createApp } from '../src/http/app.ts';
 import { ConceptEmbedder, StubAnalyzer } from './helpers.ts';
@@ -197,6 +197,28 @@ describe('pomocné funkce', () => {
     ];
     assert.deepEqual(diversify(items, 10).map((i) => i.id), [1, 2, 5]);
   });
+});
+
+test('široké „sběrné“ téma nepřebije konkrétní (přebytek nad průměrem)', () => {
+  // Společná složka e0 (všechno, co uživatel sleduje, si je trochu podobné) + vlastní směr tématu.
+  const vec = (own: number) => {
+    const v = [0.85, 0, 0, 0];
+    v[own] = 0.53;
+    const n = Math.hypot(...v);
+    return v.map((x) => x / n);
+  };
+  const broad = [0.995, 0.058, 0.058, 0.058];
+  const topics = [
+    { label: 'Zábava', centroid: broad, weight: 1, current: false },
+    { label: 'Lezení', centroid: vec(1), weight: 0.3, current: false },
+    { label: 'Vaření', centroid: vec(2), weight: 0.3, current: false },
+    { label: 'Investice', centroid: vec(3), weight: 0.3, current: false },
+  ];
+  const item = { embedding: vec(1), channel_id: null, published_at: null, view_count: null, like_count: null };
+  const base = { now: NOW, topics, channels: new Map(), liked: [], disliked: [] };
+  assert.ok(scoreItem(item, { ...base, mean: null }).reasons.includes('Téma: Zábava'), 'bez průměru vyhraje široké téma');
+  const mean = [0.97, 0.14, 0.14, 0.14].map((x) => x / Math.hypot(0.97, 0.14, 0.14, 0.14));
+  assert.deepEqual(scoreItem(item, { ...base, mean }).reasons, ['Téma: Lezení']);
 });
 
 describe('feed', () => {

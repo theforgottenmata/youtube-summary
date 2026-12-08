@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { parseYouTubeId } from '../domain/youtube.ts';
-import { dot } from '../discover/clustering.ts';
+import { dot, normalizeVector } from '../discover/clustering.ts';
 import type { DiscoverRepository } from '../discover/discover-repository.ts';
 import type { YouTubeClient, YouTubeVideo } from '../discover/youtube.ts';
 import { MAX_BATCH, type TextEmbedder } from '../gemini/embeddings.ts';
@@ -149,11 +149,15 @@ export class FeedService {
     return this.#running;
   }
 
-  /** Plánovač: obnova, když nejstarší kontrola kanálů je starší než 6 h (nebo feed ještě nebyl). */
+  /** Plánovač: obnova, když poslední kontrola kanálů je starší než 6 h (nebo feed ještě nebyl); jinak jen přepočet pořadí. */
   async refreshIfStale(userId: string): Promise<void> {
     if (!this.#embedder || !this.#youtube || this.#running) return;
     const last = await this.#repo.lastRefresh(userId);
-    if (last && this.#now().getTime() - last.getTime() < CHANNEL_REFRESH_MS) return;
+    if (last && this.#now().getTime() - last.getTime() < CHANNEL_REFRESH_MS) {
+      // Bez volání API: jen přepočet pořadí (čerstvost, nová témata a zhlédnutí).
+      await this.rescore(userId).catch((error: unknown) => this.#log('Přepočet feedu selhal', { error: String(error) }));
+      return;
+    }
     try {
       const result = await this.refresh(userId);
       this.#log('Feed obnoven', { ...result });
@@ -254,13 +258,19 @@ export class FeedService {
       if (!id) continue;
       channels.set(id, { name: s.channel_name, affinity: a / maxA, completion: s.completion, completionSamples: s.completion_samples });
     }
-    return { now, topics, channels, liked: feedback.liked, disliked: feedback.disliked };
+    const mean = longTerm.length > 0 ? weightedMean(longTerm.map(({ t }) => ({ v: t.centroid, w: t.share }))) : null;
+    return { now, topics, mean, channels, liked: feedback.liked, disliked: feedback.disliked };
   }
 
   async rescore(userId: string): Promise<number> {
     const ctx = await this.#context(userId);
     const items = await this.#repo.activeItems(userId);
-    await this.#repo.saveScores(items.map((item) => ({ id: item.id, ...pick(scoreItem(item, ctx)) })));
+    await this.#repo.saveScores(
+      items.map((item) => {
+        const s = scoreItem(item, ctx);
+        return { id: item.id, score: s.score, reasons: s.reasons, parts: roundParts(s.parts) };
+      }),
+    );
     return items.length;
   }
 
@@ -531,8 +541,14 @@ function rowToCandidate(r: FeedItemRow): FeedCandidate {
   };
 }
 
-function pick(s: { score: number; reasons: string[] }) {
-  return { score: s.score, reasons: s.reasons };
+function roundParts(parts: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, Math.round(v * 1000) / 1000]));
+}
+
+function weightedMean(items: Array<{ v: number[]; w: number }>): number[] {
+  const sum = new Array<number>(items[0]!.v.length).fill(0);
+  for (const { v, w } of items) v.forEach((x, i) => (sum[i]! += x * w));
+  return normalizeVector(sum);
 }
 
 /** Krátký profil pro model: témata a kanály. */
@@ -561,6 +577,7 @@ function itemDto(i: FeedItemRow) {
     thumbnailUrl: i.thumbnail_url ?? `https://i.ytimg.com/vi/${i.youtube_id}/mqdefault.jpg`,
     url: `https://www.youtube.com/watch?v=${i.youtube_id}`,
     score: i.score,
+    scoreParts: i.score_parts,
     reasons: i.reasons,
     status: i.status,
   };

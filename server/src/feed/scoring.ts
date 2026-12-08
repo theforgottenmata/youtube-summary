@@ -22,6 +22,12 @@ export interface ChannelTaste {
 export interface ScoringContext {
   now: Date;
   topics: TasteTopic[];
+  /**
+   * Průměrný směr sledování (vážený střed dlouhodobých témat). Zájem se měří jako přebytek
+   * podobnosti k tématu nad podobností k průměru: široké „sběrné“ téma má střed blízko průměru,
+   * takže by jinak bylo podobné všemu a přebilo konkrétní témata.
+   */
+  mean: number[] | null;
   /** Podle ID kanálu (UC…). */
   channels: Map<string, ChannelTaste>;
   liked: number[][];
@@ -46,6 +52,9 @@ export function relevance(sim: number): number {
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
+/** Přebytek podobnosti nad průměrem, při kterém je shoda s tématem „plná“. */
+export const EXCESS_FULL = 0.12;
+
 export const WEIGHTS = { interest: 0.45, channel: 0.25, fresh: 0.15, quality: 0.15 } as const;
 
 /** Skóre kandidáta (0–~1,1) a 1–3 lidsky čitelné důvody. */
@@ -55,8 +64,11 @@ export function scoreItem(item: Scorable, ctx: ScoringContext): { score: number;
   let interest = 0;
   let bestTopic: TasteTopic | null = null;
   if (vec) {
+    const base = ctx.mean ? dot(vec, ctx.mean) : null;
     for (const t of ctx.topics) {
-      const value = relevance(dot(vec, t.centroid)) * (0.6 + 0.4 * t.weight);
+      const sim = dot(vec, t.centroid);
+      const match = base === null ? relevance(sim) : clamp01((sim - base) / EXCESS_FULL) * Math.min(1, relevance(sim) * 2);
+      const value = match * (0.6 + 0.4 * t.weight);
       if (value > interest) {
         interest = value;
         bestTopic = t;
