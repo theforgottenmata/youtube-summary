@@ -185,6 +185,8 @@ describe('stabilita a čistota témat', () => {
     const prompt = bodies[0].contents[0].parts[0].text as string;
     assert.match(prompt, /PŘESNĚ stejně/);
     assert.match(prompt, /celou skupinu/);
+    assert.match(prompt, /rubriky/, 'jednotný profesionální styl názvů');
+    assert.match(prompt, /nikdy jméno kanálu/);
   });
 
   test('přepočet: téma si nechá název i druh, i když model navrhne jiný', async () => {
@@ -259,6 +261,7 @@ describe('dlouhodobý přehled', () => {
     assert.equal(await overview.refreshCards(USER), 1);
     assert.equal(bodies.length, 3);
     assert.match(bodies[0].contents[0].parts[0].text as string, /Téma 0: Lezení/, 'podtémata se pojmenují jedním voláním');
+    assert.match(bodies[0].contents[0].parts[0].text as string, /rubriky/, 'podtémata ve stejném stylu');
     assert.deepEqual(climbTopic.subtopics.map((x) => x.label).sort(), ['Prsty a visy', 'Technika']);
     const prompt = bodies[2].contents[0].parts[0].text as string;
     assert.match(prompt, /Téma: Lezení/);
