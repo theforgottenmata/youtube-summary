@@ -135,6 +135,10 @@ overview = new OverviewService({
   labeler: analyzer instanceof GeminiClient ? new GeminiTopicLabeler(analyzer) : null,
   client: analyzer instanceof GeminiClient ? analyzer : null,
   analyze: analyzer ? (userId, videoId) => service.analyze(userId, videoId, { trigger: 'manual' }) : null,
+  progress: async (userId) => ({
+    details: youtube ? await discoverRepository.videoDetailsStats(userId) : null,
+    indexing: indexer?.running ?? false,
+  }),
   prepare: async () => {
     if (!indexer) return;
     indexer.schedule();

@@ -28,6 +28,11 @@ const MIN_VIDEOS_PER_TOPIC = 5;
 const MIN_VIDEOS = 30;
 /** Analyzované video mimo historii patří k tématu jen při dostatečné podobnosti. */
 const MIN_OUTSIDE_SIMILARITY = 0.6;
+/** Nové téma převezme název a druh starého, když se jejich středy takhle podobají. */
+const CARRY_OVER_SIMILARITY = 0.85;
+/** Odlehlá videa: podobnost se středem tématu pod mediánem o víc než tolik robustních odchylek. */
+const OUTLIER_DEVIATIONS = 2.5;
+const OUTLIER_MIN_MEMBERS = 20;
 /** Karta: kolik zápisků nejvýš a kolik nejméně. */
 const CARD_MAX_NOTES = 25;
 const CARD_MIN_NOTES = 2;
@@ -160,6 +165,51 @@ export function buildSubtopics(clusters: SubtopicCluster[], labels: string[], to
     .sort((a, b) => b.watchCount - a.watchCount);
 }
 
+/**
+ * Indexy členů, kteří do tématu nepatří: podobnost se středem výrazně pod mediánem
+ * (robustní odchylka MAD). Malá témata se neprořezávají.
+ */
+export function outlierIndexes(similarities: number[]): Set<number> {
+  if (similarities.length < OUTLIER_MIN_MEMBERS) return new Set();
+  const median = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+  };
+  const med = median(similarities);
+  const mad = median(similarities.map((x) => Math.abs(x - med))) * 1.4826;
+  if (mad <= 0) return new Set();
+  const limit = med - OUTLIER_DEVIATIONS * mad;
+  const out = new Set<number>();
+  similarities.forEach((x, i) => {
+    if (x < limit) out.add(i);
+  });
+  return out;
+}
+
+/**
+ * Párování nových témat se starými podle podobnosti středů (každé staré nejvýš jednou,
+ * nejpodobnější páry první). Vrací pro každé nové téma index starého, nebo -1.
+ */
+export function matchPreviousTopics(current: number[][], previous: number[][], minSimilarity = CARRY_OVER_SIMILARITY): number[] {
+  const pairs: Array<{ i: number; j: number; sim: number }> = [];
+  current.forEach((c, i) =>
+    previous.forEach((p, j) => {
+      const sim = dot(c, p);
+      if (sim >= minSimilarity) pairs.push({ i, j, sim });
+    }),
+  );
+  pairs.sort((a, b) => b.sim - a.sim);
+  const result = current.map(() => -1);
+  const used = new Set<number>();
+  for (const { i, j } of pairs) {
+    if (result[i] !== -1 || used.has(j)) continue;
+    result[i] = j;
+    used.add(j);
+  }
+  return result;
+}
+
 /** Statistiky tématu ze členů. */
 export function summarizeTopic(
   label: string,
@@ -285,6 +335,11 @@ export function cardSources(notes: TopicNote[]): CardSource[] {
   return out;
 }
 
+export interface OverviewProgress {
+  details: { fetched: number; total: number } | null;
+  indexing: boolean;
+}
+
 export interface OverviewServiceOptions {
   overview: OverviewRepository;
   embeddingModel: string | null;
@@ -292,6 +347,8 @@ export interface OverviewServiceOptions {
   client: GeminiClient | null;
   /** Spustí analýzu videa z knihovny (pro „Doplnit znalosti“). */
   analyze?: ((userId: string, videoId: string) => Promise<unknown>) | null;
+  /** Příprava dat pro přehled (detaily videí, běžící embeddingy) – jen pro zobrazení. */
+  progress?: ((userId: string) => Promise<OverviewProgress>) | null;
   /** Před přepočtem: doplnit embeddingy názvů. */
   prepare?: () => Promise<void>;
   now?: () => Date;
@@ -305,6 +362,7 @@ export class OverviewService {
   readonly #client: GeminiClient | null;
   readonly #analyze: ((userId: string, videoId: string) => Promise<unknown>) | null;
   readonly #prepare: () => Promise<void>;
+  readonly #progress: ((userId: string) => Promise<OverviewProgress>) | null;
   readonly #now: () => Date;
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
   #rebuilding: Promise<number> | null = null;
@@ -320,6 +378,7 @@ export class OverviewService {
     this.#client = options.client;
     this.#analyze = options.analyze ?? null;
     this.#prepare = options.prepare ?? (async () => {});
+    this.#progress = options.progress ?? null;
     this.#now = options.now ?? (() => new Date());
     this.#log = options.log ?? (() => {});
   }
@@ -393,17 +452,42 @@ export class OverviewService {
       groups.set(key, g);
     });
 
-    let topics = [...groups.values()].map((g) => {
-      const members = g.members.map((i) => videos[i]!);
-      const weights = members.map((v) => 1 + Math.log1p(v.watch_count));
+    const centroidOf = (members: WatchedVideo[]) => {
       const sum = new Array<number>(members[0]!.embedding.length).fill(0);
-      members.forEach((v, j) => v.embedding.forEach((x, d) => (sum[d]! += x * weights[j]!)));
-      return summarizeTopic(g.label, normalizeVector(sum), members, monthly, totalWatches, now, overall);
+      for (const v of members) {
+        const w = 1 + Math.log1p(v.watch_count);
+        v.embedding.forEach((x, d) => (sum[d]! += x * w));
+      }
+      return normalizeVector(sum);
+    };
+    let outliers = 0;
+    let topics = [...groups.values()].map((g) => {
+      let members = g.members.map((i) => videos[i]!);
+      // Videa, která se k tématu jen přilepila (nejbližší, ale vzdálené), do něj nepatří.
+      const center = centroidOf(members);
+      const drop = outlierIndexes(members.map((v) => dot(v.embedding, center)));
+      if (drop.size > 0) {
+        members = members.filter((_, i) => !drop.has(i));
+        outliers += drop.size;
+      }
+      return summarizeTopic(g.label, centroidOf(members), members, monthly, totalWatches, now, overall);
     });
     topics = topics
       .filter((t) => t.share >= MIN_SHARE && t.videoCount >= MIN_VIDEOS_PER_TOPIC)
       .sort((a, b) => b.share - a.share)
       .slice(0, MAX_TOPICS);
+
+    // Stabilita: téma, které se od minula nezměnilo, si nechá název i druh (učení/zábava).
+    const previous = (await this.#repo.latestProfile(userId))?.topics ?? [];
+    const match = matchPreviousTopics(
+      topics.map((t) => t.centroid),
+      previous.map((t) => t.centroid),
+    );
+    const carried = topics.map((t, i) => {
+      const prev = match[i]! >= 0 ? previous[match[i]!]! : null;
+      if (prev) t.label = prev.label;
+      return prev && !prev.kind_manual ? prev.kind : null;
+    });
 
     // Podtémata: větší témata rozdělit na užší okruhy (jedno pojmenování pro všechna).
     const byId = new Map(videos.map((v) => [v.video_id, v]));
@@ -438,6 +522,7 @@ export class OverviewService {
       ...t,
       members: [...memberSims, ...(extra.get(i) ?? [])],
       subtopics: subtopics[i]!,
+      kind: carried[i] ?? null,
     }));
     const first = videos.reduce<Date | null>((m, v) => (!m || v.first_watched_at < m ? v.first_watched_at : m), null);
     const last = videos.reduce<Date | null>((m, v) => (!m || v.last_watched_at > m ? v.last_watched_at : m), null);
@@ -446,7 +531,12 @@ export class OverviewService {
       { model, videosUsed: videos.length, watchesUsed: totalWatches, labeledBy, firstWatchedAt: first, lastWatchedAt: last },
       inputs,
     );
-    this.#log('Přehled přepočítán', { videos: videos.length, topics: inputs.length });
+    this.#log('Přehled přepočítán', {
+      videos: videos.length,
+      topics: inputs.length,
+      kept: match.filter((m) => m >= 0).length,
+      outliers,
+    });
     await this.classifyKinds(userId);
     this.scheduleCards(userId);
     return inputs.length;
@@ -636,6 +726,7 @@ export class OverviewService {
     return {
       configured: { embeddings: this.#model !== null, cards: this.#client !== null },
       running: this.running,
+      preparing: this.#progress ? await this.#progress(userId) : null,
       lastError: this.lastError ?? this.cardError,
       profile: latest
         ? {

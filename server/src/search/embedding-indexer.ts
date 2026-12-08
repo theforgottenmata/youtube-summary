@@ -45,6 +45,10 @@ export class EmbeddingIndexer {
   }
 
   /** Spustí doplnění na pozadí (nečeká se na něj). */
+  get running(): boolean {
+    return this.#running !== null;
+  }
+
   schedule(): void {
     if (this.#running) {
       this.#again = true;

@@ -10,7 +10,7 @@ import { DiscoverRepository } from '../src/discover/discover-repository.ts';
 import type { ClusterSample, TopicLabeler } from '../src/discover/labeler.ts';
 import { GeminiClient } from '../src/gemini/client.ts';
 import { OverviewRepository } from '../src/overview/overview-repository.ts';
-import { OverviewService, topicTrend } from '../src/overview/overview-service.ts';
+import { matchPreviousTopics, OverviewService, outlierIndexes, topicTrend } from '../src/overview/overview-service.ts';
 import { createApp } from '../src/http/app.ts';
 import { ConceptEmbedder, StubAnalyzer } from './helpers.ts';
 
@@ -150,6 +150,49 @@ describe('vývoj zájmu', () => {
   });
 });
 
+describe('stabilita a čistota témat', () => {
+  test('odlehlá videa: výrazně pod mediánem podobnosti; malá témata beze změny', () => {
+    const sims = Array.from({ length: 30 }, (_, i) => 0.78 + (i % 5) * 0.01);
+    assert.deepEqual([...outlierIndexes([...sims, 0.45])], [30]);
+    assert.equal(outlierIndexes(sims).size, 0, 'běžný rozptyl nic nevyřadí');
+    assert.equal(outlierIndexes([...sims.slice(0, 10), 0.1]).size, 0, 'pod 20 videí se neprořezává');
+  });
+
+  test('párování se starými tématy: nejpodobnější páry, každé staré jen jednou', () => {
+    const a = [1, 0, 0];
+    const b = [0, 1, 0];
+    const ab = [Math.SQRT1_2, Math.SQRT1_2, 0];
+    assert.deepEqual(matchPreviousTopics([b, a, [0, 0, 1]], [a, b]), [1, 0, -1]);
+    assert.deepEqual(matchPreviousTopics([a, [0.99, 0.141, 0]], [a]), [0, -1], 'staré téma převezme jen nejpodobnější nové');
+    assert.deepEqual(matchPreviousTopics([ab], [a]), [-1], 'pod prahem se nepřebírá');
+  });
+
+  test('přepočet: téma si nechá název i druh, i když model navrhne jiný', async () => {
+    const KINDS = modelResponse({ topics: [{ index: 0, kind: 'learn' }, { index: 1, kind: 'fun' }, { index: 2, kind: 'learn' }] });
+    const SUBS = modelResponse({ groups: [] });
+    const { overview, bodies } = await setup([SUBS, KINDS, SUBS]);
+    await overview.rebuild(USER);
+    const first = (await overview.state(USER)).topics;
+    assert.deepEqual(first.map((t) => t.kind), ['learn', 'fun', 'learn']);
+
+    let round = 0;
+    const renamed: TopicLabeler = {
+      name: 'test',
+      async label(clusters) {
+        round++;
+        return (await labeler.label(clusters)).map((l) => ({ ...l, label: `${l.label} (nově)` }));
+      },
+    };
+    const again = new OverviewService({ overview: overviewRepo, embeddingModel: 'fake-embedding', labeler: renamed, client: null, now: () => now });
+    await again.rebuild(USER);
+    const second = (await again.state(USER)).topics;
+    assert.equal(round, 1);
+    assert.deepEqual(second.map((t) => t.label), first.map((t) => t.label), 'názvy zůstaly');
+    assert.deepEqual(second.map((t) => t.kind), ['learn', 'fun', 'learn'], 'druhy zůstaly bez nového volání modelu');
+    assert.equal(bodies.length, 2);
+  });
+});
+
 describe('dlouhodobý přehled', () => {
   test('témata z celé historie: podíl, časová osa, vývoj', async () => {
     const { overview } = await setup();
@@ -176,7 +219,7 @@ describe('dlouhodobý přehled', () => {
   test('znalostní karta: ze zápisků, s citacemi; beze změny se nepočítá, po přepočtu témat zůstane', async () => {
     const KINDS = modelResponse({ topics: [{ index: 0, kind: 'learn' }, { index: 1, kind: 'fun' }, { index: 2, kind: 'learn' }] });
     const SUBS = modelResponse({ groups: [{ topic: 0, index: 0, label: 'Prsty a visy' }, { topic: 0, index: 1, label: 'Technika' }] });
-    const { service, overview, bodies } = await setup([SUBS, KINDS, modelResponse(CARD), modelResponse(CARD), SUBS, KINDS]);
+    const { service, overview, bodies } = await setup([SUBS, KINDS, modelResponse(CARD), modelResponse(CARD), SUBS]);
     await overview.rebuild(USER);
     const climbTopic = (await overview.state(USER)).topics[0]!;
 
@@ -223,7 +266,8 @@ describe('dlouhodobý přehled', () => {
     const newClimb = (await overview.state(USER)).topics[0]!;
     assert.notEqual(newClimb.id, climbTopic.id);
     assert.equal(newClimb.card?.overview, CARD.overview);
-    assert.equal(bodies.length, 6, 'jen podtémata a rozdělení témat, karta se nepočítá');
+    assert.equal(newClimb.kind, 'learn', 'druh se přenesl');
+    assert.equal(bodies.length, 5, 'jen podtémata; druh i karta se přenesou bez modelu');
   });
 
   test('mapa: podtémata (bez modelu klíčová slova), vazby mezi tématy, zhlédnutá videa podle podtématu', async () => {

@@ -41,6 +41,9 @@ export function year(date: string | null): string {
       @if (s.lastError) {
         <p class="notice error" role="alert">{{ s.lastError }}</p>
       }
+      @if (preparingText(s); as p) {
+        <p class="notice prep" role="status"><span class="spinner" aria-hidden="true"></span>{{ p }}</p>
+      }
       @if (!s.configured.embeddings) {
         <p class="notice">Přehled potřebuje embeddingy názvů: nastav <code>GEMINI_API_KEY</code> na serveru.</p>
       } @else if (!s.profile) {
@@ -87,7 +90,9 @@ export function year(date: string | null): string {
         </ul>
 
         <p class="muted small foot">
-          Sloupce: zhlédnutí za měsíc za poslední 3 roky; každé téma má vlastní měřítko. Přepočítáno {{ date(s.profile.createdAt) }}.
+          Sloupce: zhlédnutí za měsíc za poslední 3 roky; každé téma má vlastní měřítko.
+          @if (unassigned(s); as n) { {{ num(n) }} videí nespadá do žádného tématu (ojedinělá nebo jiná než ostatní). }
+          Přepočítáno {{ date(s.profile.createdAt) }}.
           <button class="link" type="button" (click)="refresh()" [disabled]="busy() || s.running">{{ busy() || s.running ? 'Počítám…' : 'Přepočítat teď' }}</button>
         </p>
       }
@@ -96,6 +101,9 @@ export function year(date: string | null): string {
     }
   `,
   styles: `
+    .prep { display: flex; align-items: center; gap: 0.6rem; }
+    .spinner { width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
     .lead { margin: 0 0 1.25rem; max-width: 62ch; }
     .empty { padding: 1.5rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); display: grid; gap: 0.75rem; justify-items: start; }
     .empty p { margin: 0; }
@@ -155,6 +163,23 @@ export class OverviewPage {
     }
   }
 
+  /** Videa z historie mimo všechna témata (malé skupiny a odlehlá videa). */
+  unassigned(s: OverviewState): number {
+    return Math.max(0, (s.profile?.videosUsed ?? 0) - s.topics.reduce((sum, t) => sum + t.videoCount, 0));
+  }
+
+  /** Text o přípravě dat, nebo null, když je hotovo. */
+  preparingText(s: OverviewState): string | null {
+    const p = s.preparing;
+    if (!p) return null;
+    const d = p.details;
+    if (d && d.fetched < d.total) {
+      return `Doplňuji popisy videí z YouTube: ${this.num(d.fetched)} z ${this.num(d.total)}. Témata pak lépe sednou; přepočet počká, až to doběhne.`;
+    }
+    if (p.indexing) return 'Počítám obsah videí pro témata a hledání. Přepočet počká, až to doběhne.';
+    return null;
+  }
+
   async #load(): Promise<void> {
     try {
       const s = await this.#api.overview();
@@ -162,6 +187,7 @@ export class OverviewPage {
       this.error.set(null);
       // Přepočet běží na pozadí (např. po startu serveru): obnovovat, dokud neskončí.
       if (s.running) this.#timer = setTimeout(() => void this.#load(), 3000);
+      else if (this.preparingText(s)) this.#timer = setTimeout(() => void this.#load(), 15000);
     } catch (error) {
       this.error.set(errorMessage(error));
     }

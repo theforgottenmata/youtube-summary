@@ -342,6 +342,8 @@ export interface TopicRecommendations {
 export interface OverviewState {
   configured: { embeddings: boolean; cards: boolean };
   running: boolean;
+  /** Příprava dat na pozadí: popisy videí z YouTube a embeddingy. */
+  preparing: { details: { fetched: number; total: number } | null; indexing: boolean } | null;
   lastError: string | null;
   profile: {
     createdAt: string;

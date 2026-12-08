@@ -26,6 +26,8 @@ export interface OverviewTopicInput {
   exampleVideoIds: string[];
   members: Array<{ videoId: string; similarity: number }>;
   subtopics?: SubtopicInput[];
+  /** Druh převzatý z minulého přehledu (jinak ho určí model). */
+  kind?: 'learn' | 'fun' | null;
 }
 
 export interface SubtopicInput {
@@ -184,7 +186,8 @@ export class OverviewRepository {
          join videos v on v.id = we.video_id
          join video_embeddings e on e.video_id = v.id and e.model = $2
         where we.user_id = $1 and coalesce(we.product, 'YouTube') <> 'YouTube Music'
-        group by v.id, v.title, v.channel_name, e.embedding`,
+        group by v.id, v.title, v.channel_name, e.embedding
+        order by v.youtube_id`,
       [userId, model],
     );
     return rows.map((r) => ({ ...r, embedding: parseVector(r.embedding) }));
@@ -238,8 +241,8 @@ export class OverviewRepository {
       for (const [position, t] of topics.entries()) {
         const res = await tx.query<{ id: string }>(
           `insert into overview_topics (profile_id, position, label, video_count, watch_count, share, first_watched_at,
-             last_watched_at, trend, monthly, channels, centroid, example_video_ids)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::vector, $13) returning id`,
+             last_watched_at, trend, monthly, channels, centroid, example_video_ids, kind)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::vector, $13, $14) returning id`,
           [
             profileId,
             position,
@@ -254,6 +257,7 @@ export class OverviewRepository {
             JSON.stringify(t.channels),
             vectorLiteral(t.centroid),
             JSON.stringify(t.exampleVideoIds),
+            t.kind ?? null,
           ],
         );
         const topicId = res.rows[0]!.id;
