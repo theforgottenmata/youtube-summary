@@ -568,7 +568,19 @@ export class OverviewService {
     const missing = (latest?.topics ?? []).filter((t) => t.kind === null);
     if (missing.length === 0) return 0;
     try {
-      const kinds = await classifyTopicKinds(this.#client, missing.map((t) => t.label));
+      const subs = await this.#repo.subtopics(missing.map((t) => t.id));
+      const titles = await this.#repo.videoTitles(missing.flatMap((t) => t.example_video_ids.slice(0, 8)));
+      const kinds = await classifyTopicKinds(
+        this.#client,
+        missing.map((t) => ({
+          label: t.label,
+          subtopics: subs.filter((s) => s.topic_id === t.id).map((s) => s.label),
+          examples: t.example_video_ids
+            .slice(0, 8)
+            .map((id) => titles.get(id)?.title)
+            .filter((x): x is string => !!x),
+        })),
+      );
       await this.#repo.setTopicKinds(missing.map((t, i) => ({ id: t.id, kind: kinds[i] ?? null })));
       return missing.length;
     } catch (error) {

@@ -196,6 +196,8 @@ describe('stabilita a čistota témat', () => {
     await overview.rebuild(USER);
     const first = (await overview.state(USER)).topics;
     assert.deepEqual(first.map((t) => t.kind), ['learn', 'fun', 'learn']);
+    const kindPrompt = bodies[1].contents[0].parts[0].text as string;
+    assert.match(kindPrompt, /0: Lezení\n   podtémata: .*\n   ukázky videí: .*Hangboard/, 'druh se určuje i podle ukázek videí');
 
     let round = 0;
     const renamed: TopicLabeler = {
