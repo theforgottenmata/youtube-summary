@@ -3,6 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type {
   Ask,
+  FeedState,
+  Intent,
   OverviewState,
   OverviewTopicDetail,
   ApiConfig,
@@ -103,6 +105,26 @@ export class ApiService {
 
   analyzeRecommendation(id: string): Promise<ImportResponse> {
     return firstValueFrom(this.#http.post<ImportResponse>(`/api/discover/recommendations/${encodeURIComponent(id)}/analyze`, {}));
+  }
+
+  feed(): Promise<FeedState> {
+    return firstValueFrom(this.#http.get<FeedState>('/api/feed'));
+  }
+
+  refreshFeed(): Promise<{ feed: FeedState }> {
+    return firstValueFrom(this.#http.post<{ feed: FeedState }>('/api/feed/refresh', {}));
+  }
+
+  feedAction(id: string, action: 'open' | 'like' | 'unlike' | 'dismiss' | 'block-channel'): Promise<{ ok: true }> {
+    return firstValueFrom(this.#http.post<{ ok: true }>(`/api/feed/items/${encodeURIComponent(id)}/${action}`, {}));
+  }
+
+  findVideo(request: string): Promise<{ intent: Intent }> {
+    return firstValueFrom(this.#http.post<{ intent: Intent }>('/api/feed/intent', { request }));
+  }
+
+  intents(): Promise<{ items: Intent[] }> {
+    return firstValueFrom(this.#http.get<{ items: Intent[] }>('/api/feed/intent'));
   }
 
   overview(): Promise<OverviewState> {

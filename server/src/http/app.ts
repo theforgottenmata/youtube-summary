@@ -19,6 +19,7 @@ import { SearchService } from '../search/search-service.ts';
 import { DiscoverError, type DiscoverService } from '../discover/discover-service.ts';
 import { AskError, type AskService } from '../ask/ask-service.ts';
 import { OverviewError, type OverviewService } from '../overview/overview-service.ts';
+import { FeedError, type FeedService } from '../feed/feed-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
 export interface AppOptions {
@@ -30,6 +31,8 @@ export interface AppOptions {
   search?: SearchService | null;
   /** Objevuj: profil zájmů a doporučení nových videí. */
   discover?: DiscoverService | null;
+  /** Doporučený feed a „najdi mi video“. */
+  feed?: FeedService | null;
   /** Dlouhodobý přehled a znalostní karty. */
   overview?: OverviewService | null;
   /** Otázky nad knihovnou. */
@@ -365,6 +368,36 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if (method === 'POST' && path === '/api/live/progress') {
+      if (!options.feed) return send(res, 200, { saved: false });
+      return send(res, 200, await options.feed.progress(userId, await readJson(req)));
+    }
+
+    if (path.startsWith('/api/feed')) {
+      const feed = options.feed;
+      if (!feed) throw new HttpError(503, 'FEED_NOT_CONFIGURED', 'Feed není na serveru zapnutý.');
+      if (method === 'GET' && path === '/api/feed') return send(res, 200, await feed.list(userId));
+      if (method === 'POST' && path === '/api/feed/refresh') {
+        const result = await feed.refresh(userId);
+        return send(res, 200, { result, feed: await feed.list(userId) });
+      }
+      if (path === '/api/feed/intent') {
+        if (method === 'POST') {
+          const body = (await readJson(req)) as { request?: unknown } | null;
+          return send(res, 200, { intent: await feed.findForIntent(userId, body?.request) });
+        }
+        if (method === 'GET') return send(res, 200, { items: await feed.intents(userId) });
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/feed/items/(${UUID})/(open|like|unlike|dismiss)$`)))) {
+        await feed.feedback(userId, match[1]!, match[2] as 'open' | 'like' | 'unlike' | 'dismiss');
+        return send(res, 200, { ok: true });
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/feed/items/(${UUID})/block-channel$`)))) {
+        await feed.blockChannel(userId, match[1]!);
+        return send(res, 200, { ok: true });
+      }
+    }
+
     if (path.startsWith('/api/overview')) {
       const overview = options.overview;
       if (!overview) throw new HttpError(503, 'OVERVIEW_NOT_CONFIGURED', 'Přehled není na serveru zapnutý.');
@@ -591,7 +624,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError || error instanceof FeedError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

@@ -21,6 +21,8 @@ import { NotesService } from './notes/notes-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
 import { OverviewService } from './overview/overview-service.ts';
+import { FeedRepository } from './feed/feed-repository.ts';
+import { FeedService } from './feed/feed-service.ts';
 
 const config = loadConfig();
 const db = await openDatabaseOrExit(config.dataDir);
@@ -99,10 +101,14 @@ const sync =
     : null;
 if (!sync) console.warn('GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET nejsou nastavené: připojení účtu YouTube je vypnuté.');
 
+const youtube = config.youtubeApiKey
+  ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) })
+  : null;
+if (!youtube) console.warn('YOUTUBE_API_KEY není nastaven: feed a doporučení nových videí jsou vypnuté.');
 const discover = new DiscoverService({
   discover: discoverRepository,
   embedder,
-  youtube: config.youtubeApiKey ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) }) : null,
+  youtube,
   labeler: analyzer instanceof GeminiClient ? new GeminiTopicLabeler(analyzer) : null,
   windowDays: config.discoverWindowDays,
   indexError: () => indexer?.lastError ?? null,
@@ -114,8 +120,9 @@ const discover = new DiscoverService({
   log: (message, details) => console.log(`[objevuj] ${message}`, details ? JSON.stringify(details) : ''),
 });
 
+const overviewRepository = new OverviewRepository(db);
 overview = new OverviewService({
-  overview: new OverviewRepository(db),
+  overview: overviewRepository,
   embeddingModel: embedder?.model ?? null,
   labeler: analyzer instanceof GeminiClient ? new GeminiTopicLabeler(analyzer) : null,
   client: analyzer instanceof GeminiClient ? analyzer : null,
@@ -128,9 +135,20 @@ overview = new OverviewService({
   log: (message, details) => console.log(`[přehled] ${message}`, details ? JSON.stringify(details) : ''),
 });
 
+const feed = new FeedService({
+  feed: new FeedRepository(db),
+  overview: overviewRepository,
+  discover: discoverRepository,
+  youtube,
+  embedder,
+  client: analyzer instanceof GeminiClient ? analyzer : null,
+  log: (message, details) => console.log(`[feed] ${message}`, details ? JSON.stringify(details) : ''),
+});
+
 const search = new SearchService({ repository, embedder });
 const server = createApp({
   discover,
+  feed,
   overview,
   ask: new AskService({ repository, search, client: analyzer instanceof GeminiClient ? analyzer : null }),
   onHistoryImported: () => indexer?.schedule(),
@@ -155,12 +173,15 @@ if (indexer) {
     void indexer
       .whenIdle()
       .then(() => discover.refreshIfStale(config.userId))
-      .then(() => overview?.refreshIfStale(config.userId));
+      .then(() => overview?.refreshIfStale(config.userId))
+      .then(() => feed.refreshIfStale(config.userId));
   // (každých 10 min: doplnit embeddingy; profil se obnoví po nových zhlédnutích, max. po 6 h)
   }, 10 * 60_000);
   indexTimer.unref();
   // Přehled: po startu (a doplnění embeddingů a zápisků) přepočet, je-li potřeba, a karty.
-  void Promise.all([indexer.whenIdle(), notes?.whenIdle()]).then(() => overview?.refreshIfStale(config.userId));
+  void Promise.all([indexer.whenIdle(), notes?.whenIdle()])
+    .then(() => overview?.refreshIfStale(config.userId))
+    .then(() => feed.refreshIfStale(config.userId));
 }
 
 // Plánovač: kontrola exportu a automatická analýza nových videí. Neběží souběžně sám se sebou.

@@ -91,6 +91,21 @@ async function poll(serverUrl, entry, tabId) {
   }
 }
 
+/** Průběh sledování: jen uložit, bez odznaku (server nemusí běžet). */
+async function progress(payload) {
+  const { serverUrl } = await loadSettings();
+  try {
+    await fetch(`${serverUrl}/api/live/progress`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Server neběží: průběh se prostě nezapočítá.
+  }
+}
+
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'watch' && message.payload?.url) void report(message.payload, sender.tab?.id);
+  if (message?.type === 'progress' && message.payload?.url) void progress(message.payload);
 });

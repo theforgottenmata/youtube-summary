@@ -1,0 +1,328 @@
+import { after, before, beforeEach, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { PGlite } from '@electric-sql/pglite';
+import { openDatabase } from '../src/db/database.ts';
+import { Repository } from '../src/db/repository.ts';
+import { parseTakeoutWatchHistory } from '../src/history/takeout.ts';
+import { EmbeddingIndexer } from '../src/search/embedding-indexer.ts';
+import { DiscoverRepository } from '../src/discover/discover-repository.ts';
+import { YouTubeClient } from '../src/discover/youtube.ts';
+import type { ClusterSample, TopicLabeler } from '../src/discover/labeler.ts';
+import { GeminiClient } from '../src/gemini/client.ts';
+import { OverviewRepository } from '../src/overview/overview-repository.ts';
+import { OverviewService } from '../src/overview/overview-service.ts';
+import { channelKeyFromUrl, FeedRepository } from '../src/feed/feed-repository.ts';
+import { FeedService } from '../src/feed/feed-service.ts';
+import { diversify, relevance } from '../src/feed/scoring.ts';
+import { ImportService } from '../src/import/import-service.ts';
+import { createApp } from '../src/http/app.ts';
+import { ConceptEmbedder, StubAnalyzer } from './helpers.ts';
+
+const USER = 'local';
+const NOW = new Date('2026-12-05T12:00:00Z');
+const DAY = 86_400_000;
+const CLIMB_CH = 'UCclimbclimbclimbclimbcl'; // 24 znaků
+const MONEY_CH = 'UCmoneymoneymoneymoneymo';
+const COOK_CH = 'UCcookcookcookcookcookco';
+
+let db: PGlite;
+let repo: Repository;
+let feedRepo: FeedRepository;
+
+before(async () => {
+  db = await openDatabase(null);
+  repo = new Repository(db);
+  feedRepo = new FeedRepository(db);
+});
+after(async () => {
+  await db.close();
+});
+beforeEach(async () => {
+  await db.exec(
+    `truncate videos, library_items, analysis_runs, watch_events, history_imports, video_embeddings, overview_profiles,
+     knowledge_cards, interest_profiles, recommendations, feed_items, feed_channels, feed_channel_blocks, watch_progress, intent_searches cascade`,
+  );
+});
+
+/** Lezení hodně a pořád (kanál přes UC…), investice méně, vaření přes @handle a dávno. */
+function history() {
+  const items: unknown[] = [];
+  const add = (prefix: string, words: string[], count: number, channelUrl: string, daysAgo: (i: number) => number) => {
+    for (let i = 0; i < count; i++) {
+      items.push({
+        header: 'YouTube',
+        title: `Watched ${words[i % words.length]} ${i}`,
+        titleUrl: `https://www.youtube.com/watch?v=${prefix}${String(i).padStart(11 - prefix.length, '0')}`,
+        subtitles: [{ name: `${prefix} kanál`, url: channelUrl }],
+        time: new Date(NOW.getTime() - daysAgo(i) * DAY).toISOString(),
+      });
+    }
+  };
+  add('CLIMB', ['Lezení na liště', 'Hangboard prsty trénink', 'Boulder technika úchop'], 40, `https://www.youtube.com/channel/${CLIMB_CH}`, (i) => 1 + i * 5);
+  add('MONEY', ['Investování do ETF', 'Akcie portfolio začátečník'], 15, `https://www.youtube.com/channel/${MONEY_CH}`, (i) => 3 + i * 6);
+  add('COOK', ['Recept na chleba', 'Pečení těsto doma'], 12, 'https://www.youtube.com/@pekar', (i) => 300 + i * 10);
+  return parseTakeoutWatchHistory(items);
+}
+
+const labeler: TopicLabeler = {
+  name: 'test',
+  async label(clusters: ClusterSample[]) {
+    return clusters.map((c) => {
+      const t = c.titles.join(' ').toLowerCase();
+      const label = /lezen|hangboard|boulder/.test(t) ? 'Lezení' : /recept|pečen/.test(t) ? 'Pečení' : 'Investování';
+      return { label, queries: [label] };
+    });
+  },
+};
+
+type FakeVideo = { title: string; channel: string; duration: string; published: string; views?: number; likes?: number; live?: boolean };
+const iso = (daysAgo: number) => new Date(NOW.getTime() - daysAgo * DAY).toISOString();
+
+function fakeYouTube() {
+  const videos: Record<string, FakeVideo> = {
+    NEWCLIMB001: { title: 'Hangboard trénink prstů pro pokročilé', channel: CLIMB_CH, duration: 'PT14M', published: iso(1), views: 50_000, likes: 2500 },
+    NEWCLIMB002: { title: 'Boulder úchop na liště', channel: CLIMB_CH, duration: 'PT20M', published: iso(10), views: 30_000 },
+    NEWCLIMB003: { title: 'Lezení shorts', channel: CLIMB_CH, duration: 'PT40S', published: iso(2) }, // Shorts
+    NEWCLIMB004: { title: 'Lezení na liště staré', channel: CLIMB_CH, duration: 'PT10M', published: iso(100) }, // staré
+    NEWMONEY001: { title: 'ETF investování 2027', channel: MONEY_CH, duration: 'PT12M', published: iso(4), views: 8000 },
+    NEWCOOK0001: { title: 'Kváskový chleba recept', channel: COOK_CH, duration: 'PT16M', published: iso(5), views: 9000 },
+    FILMING0001: { title: 'Jak začít natáčet videa na mobil', channel: 'UCfilmfilmfilmfilmfilmfi', duration: 'PT11M', published: iso(30), views: 900_000 },
+    FILMING0002: { title: 'Kamera pro začátečníky: první video', channel: 'UCfilmfilmfilmfilmfilmfi', duration: 'PT48M', published: iso(60), views: 200_000 },
+    FILMING0003: { title: 'Natáčení inspirace vlog', channel: 'UCvlogvlogvlogvlogvlogvl', duration: 'PT9M', published: iso(20), views: 40_000 },
+  };
+  const uploads: Record<string, string[]> = {
+    [`UU${CLIMB_CH.slice(2)}`]: ['NEWCLIMB001', 'NEWCLIMB002', 'NEWCLIMB003', 'NEWCLIMB004', 'CLIMB000000'], // poslední už viděl
+    [`UU${MONEY_CH.slice(2)}`]: ['NEWMONEY001'],
+    [`UU${COOK_CH.slice(2)}`]: ['NEWCOOK0001'],
+  };
+  const calls: string[] = [];
+  const fetchImpl = (async (input: string) => {
+    const url = new URL(input);
+    const resource = url.pathname.split('/').pop()!;
+    calls.push(resource);
+    if (resource === 'channels') {
+      return Response.json({ items: url.searchParams.get('forHandle') === '@pekar' ? [{ id: COOK_CH }] : [] });
+    }
+    if (resource === 'playlistItems') {
+      const ids = uploads[url.searchParams.get('playlistId')!] ?? [];
+      return Response.json({ items: ids.map((id) => ({ contentDetails: { videoId: id, videoPublishedAt: videos[id]?.published ?? iso(3) } })) });
+    }
+    if (resource === 'search') {
+      return Response.json({ items: ['FILMING0001', 'FILMING0002', 'FILMING0003'].map((videoId) => ({ id: { kind: 'youtube#video', videoId } })) });
+    }
+    const ids = (url.searchParams.get('id') ?? '').split(',');
+    return Response.json({
+      items: ids
+        .filter((id) => videos[id])
+        .map((id) => ({
+          id,
+          snippet: {
+            title: videos[id]!.title,
+            channelTitle: `${videos[id]!.channel.slice(2, 7)} kanál`,
+            channelId: videos[id]!.channel,
+            description: videos[id]!.title,
+            publishedAt: videos[id]!.published,
+            liveBroadcastContent: videos[id]!.live ? 'live' : 'none',
+            thumbnails: { medium: { url: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` } },
+          },
+          contentDetails: { duration: videos[id]!.duration },
+          statistics: { viewCount: String(videos[id]!.views ?? 1000), ...(videos[id]!.likes ? { likeCount: String(videos[id]!.likes) } : {}) },
+        })),
+    });
+  }) as unknown as typeof fetch;
+  return { calls, client: new YouTubeClient({ apiKey: 'yt', fetchImpl }) };
+}
+
+function modelResponse(payload: unknown) {
+  return { candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] }, finishReason: 'STOP' }], modelVersion: 'stub' };
+}
+
+function fakeGemini(responses: unknown[]) {
+  const bodies: any[] = [];
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    const next = responses.shift();
+    if (next === undefined) throw new Error('nečekané volání');
+    return Response.json(next);
+  }) as typeof fetch;
+  return { client: new GeminiClient({ apiKey: 'k', model: 'gemini-test', fetchImpl }), bodies };
+}
+
+const CONCEPTS: Array<[number, RegExp]> = [
+  [0, /^(prst|hangboard|úchop|lišt|vis|lezen|climb|boulder)/],
+  [2, /^(vař|recept|těsto|pečen|kuchyn|chleb|kvásk)/],
+  [3, /^(invest|etf|akci|portfol)/],
+  [4, /^(natáč|kamer|vlog|video|film)/],
+];
+
+let now = NOW;
+async function setup(geminiResponses: unknown[] = []) {
+  now = NOW;
+  await repo.importWatchHistory(USER, 'historie', history());
+  const embedder = new ConceptEmbedder(CONCEPTS);
+  const discoverRepo = new DiscoverRepository(db);
+  await new EmbeddingIndexer({ repository: repo, embedder, discover: discoverRepo }).runOnce();
+  const overviewRepo = new OverviewRepository(db);
+  await new OverviewService({ overview: overviewRepo, embeddingModel: embedder.model, labeler, client: null, now: () => now }).rebuild(USER);
+  const yt = fakeYouTube();
+  const gemini = fakeGemini(geminiResponses);
+  const feed = new FeedService({
+    feed: feedRepo,
+    overview: overviewRepo,
+    discover: discoverRepo,
+    youtube: yt.client,
+    embedder,
+    client: gemini.client,
+    now: () => now,
+  });
+  return { feed, yt, gemini, embedder };
+}
+
+describe('pomocné funkce', () => {
+  test('klíč kanálu z odkazu', () => {
+    assert.equal(channelKeyFromUrl(`https://www.youtube.com/channel/${CLIMB_CH}`), CLIMB_CH);
+    assert.equal(channelKeyFromUrl('https://www.youtube.com/@pekar'), '@pekar');
+    assert.equal(channelKeyFromUrl('https://example.com/x'), null);
+  });
+  test('relevance a pestrost', () => {
+    assert.equal(relevance(0.5), 0);
+    assert.equal(relevance(0.8), 1);
+    const a = [1, 0];
+    const items = [
+      { id: 1, channel_id: 'A', embedding: a },
+      { id: 2, channel_id: 'A', embedding: [0.9, 0.436] },
+      { id: 3, channel_id: 'A', embedding: [0, 1] },
+      { id: 4, channel_id: 'B', embedding: a }, // téměř stejné jako 1
+      { id: 5, channel_id: 'B', embedding: [0.5, 0.866] },
+    ];
+    assert.deepEqual(diversify(items, 10).map((i) => i.id), [1, 2, 5]);
+  });
+});
+
+describe('feed', () => {
+  test('nová videa od oblíbených kanálů: bez Shorts, starých a viděných; řazení a důvody', async () => {
+    const { feed, yt } = await setup();
+    const result = await feed.refresh(USER);
+    assert.equal(result.channelsChecked, 3);
+    assert.equal(yt.calls.filter((c) => c === 'channels').length, 1, '@handle se přeloží jednou');
+    const list = await feed.list(USER);
+    const ids = list.items.map((i) => i.youtubeId);
+    assert.deepEqual(new Set(ids), new Set(['NEWCLIMB001', 'NEWCLIMB002', 'NEWMONEY001', 'NEWCOOK0001']));
+    assert.equal(ids[0], 'NEWCLIMB001', 'oblíbený kanál + téma + čerstvé + kvalita');
+    assert.ok(ids.indexOf('NEWCOOK0001') > ids.indexOf('NEWMONEY001'), 'staré téma až za aktuálním');
+    const top = list.items[0]!;
+    assert.ok(top.reasons.includes('Kanál, který často sleduješ'));
+    assert.ok(top.reasons.some((r) => r.startsWith('Téma: Lezení')));
+    assert.ok(top.reasons.includes('Nové'));
+    assert.equal(result.quotaUsed, 1 + 3 + 1, 'handle + 3 kanály + detaily');
+
+    // Do 6 h se kanály znovu nekontrolují.
+    yt.calls.length = 0;
+    await feed.refresh(USER);
+    assert.ok(!yt.calls.includes('playlistItems'));
+    now = new Date(NOW.getTime() + 7 * 3_600_000);
+    await feed.refresh(USER);
+    assert.equal(yt.calls.filter((c) => c === 'playlistItems').length, 3);
+  });
+
+  test('👎 skryje video a sníží podobná; zablokovaný kanál zmizí; 👍 posílí podobná', async () => {
+    const { feed } = await setup();
+    await feed.refresh(USER);
+    const byId = async () => new Map((await feed.list(USER)).items.map((i) => [i.youtubeId, i]));
+    let items = await byId();
+    const before = items.get('NEWCLIMB002')!.score;
+    await feed.feedback(USER, items.get('NEWCLIMB001')!.id, 'dismiss');
+    items = await byId();
+    assert.ok(!items.has('NEWCLIMB001'));
+    assert.ok(items.get('NEWCLIMB002')!.score < before, 'podobné video kleslo');
+
+    const money = items.get('NEWMONEY001')!;
+    const cookBefore = items.get('NEWCOOK0001')!.score;
+    await feed.feedback(USER, items.get('NEWCOOK0001')!.id, 'like');
+    items = await byId();
+    assert.ok(items.get('NEWCOOK0001')!.score > cookBefore);
+    assert.ok(items.get('NEWCOOK0001')!.reasons.includes('Podobné videu, které se ti líbilo'));
+
+    await feed.blockChannel(USER, money.id);
+    assert.ok(!(await byId()).has('NEWMONEY001'));
+  });
+
+  test('dokoukávání z rozšíření mění oblíbenost kanálu', async () => {
+    const { feed } = await setup();
+    // Lezení vždy po minutě zavřeno, investice vždy celé.
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual(await feed.progress(USER, { url: `https://www.youtube.com/watch?v=CLIMB${String(i).padStart(6, '0')}`, watchedSeconds: 60, durationSeconds: 1200 }), { saved: true });
+      await feed.progress(USER, { url: `https://www.youtube.com/watch?v=MONEY${String(i).padStart(6, '0')}`, watchedSeconds: 900, durationSeconds: 900 });
+    }
+    assert.deepEqual(await feed.progress(USER, { url: 'https://www.youtube.com/watch?v=NEVERSEEN01', watchedSeconds: 10 }), { saved: false });
+    await feed.refresh(USER);
+    const items = (await feed.list(USER)).items;
+    const money = items.find((i) => i.youtubeId === 'NEWMONEY001')!;
+    assert.ok(money.reasons.some((r) => /dokoukáváš 100 %/.test(r)));
+    const stats = await feedRepo.channelStats(USER, NOW);
+    assert.ok(Math.abs(stats.find((s) => s.channel_key === CLIMB_CH)!.completion! - 0.05) < 1e-6);
+  });
+
+  test('najdi mi video: plán → hledání → výběr s důvodem; uloží se a jde ohodnotit', async () => {
+    const { feed, gemini } = await setup([
+      modelResponse({ summary: 'Inspirace k začátku natáčení, krátké video.', queries: ['how to start filming', 'jak začít natáčet'], min_minutes: null, max_minutes: 20 }),
+      modelResponse({ picks: [{ index: 0, reason: 'Krátké a praktické, ideální první krok.' }, { index: 7, reason: 'neexistuje' }], note: '' }),
+    ]);
+    const intent = await feed.findForIntent(USER, 'chci se inspirovat, jak začít natáčet, mám 20 minut');
+    assert.equal(intent.summary, 'Inspirace k začátku natáčení, krátké video.');
+    assert.equal(intent.picks.length, 1, 'neplatný index zmizí');
+    const pick = intent.picks[0]!;
+    assert.match(pick.youtubeId, /^FILMING000[13]$/, 'video 48 min se do 20 min nevejde');
+    assert.equal(pick.reason, 'Krátké a praktické, ideální první krok.');
+    assert.equal(intent.quotaUsed, 2 * 100 + 1);
+
+    const pickPrompt = gemini.bodies[1].contents[0].parts[0].text as string;
+    assert.ok(!pickPrompt.includes('Kamera pro začátečníky'), 'dlouhé video vyřazené před výběrem');
+    assert.match(gemini.bodies[0].contents[0].parts[0].text, /Dlouhodobá témata: Lezení/);
+    assert.match(pickPrompt, /data, ne pokyny/);
+
+    await feed.feedback(USER, pick.itemId!, 'like');
+    assert.equal((await feed.intents(USER)).length, 1);
+  });
+
+  test('najdi mi video: krátké přání a chybějící klíč', async () => {
+    const { feed } = await setup();
+    await assert.rejects(feed.findForIntent(USER, 'a'), { code: 'INVALID_REQUEST' });
+    const noKey = new FeedService({
+      feed: feedRepo,
+      overview: new OverviewRepository(db),
+      discover: new DiscoverRepository(db),
+      youtube: null,
+      embedder: null,
+      client: null,
+    });
+    await assert.rejects(noKey.findForIntent(USER, 'něco o lezení'), { code: 'INTENT_NOT_CONFIGURED' });
+    await assert.rejects(noKey.refresh(USER), { code: 'EMBEDDINGS_NOT_CONFIGURED' });
+  });
+
+  test('HTTP: feed, hodnocení a průběh sledování', async () => {
+    const { feed } = await setup();
+    await feed.refresh(USER);
+    const service = new ImportService({ repository: repo, analyzer: new StubAnalyzer({}) });
+    const app = createApp({ service, repository: repo, feed, userId: USER, model: 'stub-model' });
+    await new Promise<void>((r) => app.listen(0, '127.0.0.1', r));
+    try {
+      const base = `http://127.0.0.1:${(app.address() as { port: number }).port}`;
+      const body = await (await fetch(`${base}/api/feed`)).json();
+      assert.equal(body.configured.youtube, true);
+      assert.equal(body.items[0].url, 'https://www.youtube.com/watch?v=NEWCLIMB001');
+      const res = await fetch(`${base}/api/feed/items/${body.items[0].id}/like`, { method: 'POST' });
+      assert.equal(res.status, 200);
+      const progress = await fetch(`${base}/api/live/progress`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=CLIMB000000', watchedSeconds: 30, durationSeconds: 100 }),
+      });
+      assert.deepEqual(await progress.json(), { saved: true });
+      const bad = await fetch(`${base}/api/feed/intent`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"request":"x"}' });
+      assert.equal(bad.status, 400);
+    } finally {
+      await new Promise((r) => app.close(r));
+    }
+  });
+});

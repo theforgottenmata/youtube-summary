@@ -350,3 +350,53 @@ export interface OverviewTopicDetail {
   candidates: Array<{ videoId: string; youtubeId: string; title: string | null; channelName: string | null; watchCount: number; lastWatchedAt: string | null }>;
   fill: { max: number; averageTokens: number | null; configured: boolean };
 }
+
+export interface FeedItem {
+  id: string;
+  youtubeId: string;
+  source: 'channel' | 'topic' | 'intent';
+  title: string;
+  channelName: string | null;
+  channelId: string | null;
+  publishedAt: string | null;
+  durationS: number | null;
+  viewCount: number | null;
+  thumbnailUrl: string;
+  url: string;
+  score: number;
+  reasons: string[];
+  status: 'new' | 'opened' | 'liked' | 'dismissed';
+}
+
+export interface FeedState {
+  configured: { youtube: boolean; embeddings: boolean; intent: boolean };
+  running: boolean;
+  lastError: string | null;
+  refreshedAt: string | null;
+  total: number;
+  items: FeedItem[];
+}
+
+export interface IntentPick {
+  itemId: string | null;
+  youtubeId: string;
+  title: string;
+  channelName: string | null;
+  durationS: number | null;
+  viewCount: number | null;
+  publishedAt: string | null;
+  thumbnailUrl: string;
+  url: string;
+  reason: string;
+}
+
+export interface Intent {
+  id: string;
+  request: string;
+  summary: string;
+  queries: string[];
+  picks: IntentPick[];
+  note: string | null;
+  quotaUsed: number;
+  createdAt: string;
+}

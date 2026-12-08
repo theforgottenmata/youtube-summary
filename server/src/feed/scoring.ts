@@ -1,0 +1,126 @@
+import { dot } from '../discover/clustering.ts';
+
+const DAY = 86_400_000;
+
+/** Téma vkusu: dlouhodobé (Přehled) nebo aktuální (Objevuj). */
+export interface TasteTopic {
+  label: string;
+  centroid: number[];
+  /** Relativní váha 0–1 (nejsilnější téma = 1). */
+  weight: number;
+  current: boolean;
+}
+
+export interface ChannelTaste {
+  name: string | null;
+  /** 0–1, nejoblíbenější kanál = 1. */
+  affinity: number;
+  completion: number | null;
+  completionSamples: number;
+}
+
+export interface ScoringContext {
+  now: Date;
+  topics: TasteTopic[];
+  /** Podle ID kanálu (UC…). */
+  channels: Map<string, ChannelTaste>;
+  liked: number[][];
+  disliked: number[][];
+}
+
+export interface Scorable {
+  embedding: number[] | null;
+  channel_id: string | null;
+  published_at: Date | null;
+  view_count: number | null;
+  like_count: number | null;
+}
+
+/**
+ * Kosinová podobnost → 0–1. Kalibrace na gemini-embedding-001: příbuzné texty ~0,68–0,74,
+ * nesouvisející ~0,52–0,64.
+ */
+export function relevance(sim: number): number {
+  return Math.max(0, Math.min(1, (sim - 0.55) / 0.25));
+}
+
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+export const WEIGHTS = { interest: 0.45, channel: 0.25, fresh: 0.15, quality: 0.15 } as const;
+
+/** Skóre kandidáta (0–~1,1) a 1–3 lidsky čitelné důvody. */
+export function scoreItem(item: Scorable, ctx: ScoringContext): { score: number; reasons: string[]; parts: Record<string, number> } {
+  const vec = item.embedding;
+
+  let interest = 0;
+  let bestTopic: TasteTopic | null = null;
+  if (vec) {
+    for (const t of ctx.topics) {
+      const value = relevance(dot(vec, t.centroid)) * (0.6 + 0.4 * t.weight);
+      if (value > interest) {
+        interest = value;
+        bestTopic = t;
+      }
+    }
+  }
+
+  const ch = item.channel_id ? ctx.channels.get(item.channel_id) : undefined;
+  let channel = ch?.affinity ?? 0;
+  if (ch && ch.completion !== null && ch.completionSamples >= 2) channel = clamp01(channel * (0.5 + ch.completion));
+
+  const ageDays = item.published_at ? Math.max(0, (ctx.now.getTime() - item.published_at.getTime()) / DAY) : null;
+  const fresh = ageDays === null ? 0.3 : 0.5 ** (ageDays / 14);
+
+  const views = item.view_count ?? 0;
+  const viewScore = clamp01(Math.log10(views + 1) / 6.5);
+  const quality =
+    item.like_count !== null && views > 0 ? viewScore * 0.6 + clamp01(item.like_count / views / 0.04) * 0.4 : viewScore;
+
+  let feedback = 0;
+  let likedMatch = false;
+  if (vec) {
+    const likedRel = Math.max(0, ...ctx.liked.map((l) => relevance(dot(vec, l))));
+    if (likedRel > 0.7) {
+      feedback += 0.12 * likedRel;
+      likedMatch = true;
+    }
+    const dislikedRel = Math.max(0, ...ctx.disliked.map((d) => relevance(dot(vec, d))));
+    if (dislikedRel > 0.8) feedback -= 0.35 * dislikedRel;
+  }
+
+  const score =
+    WEIGHTS.interest * interest + WEIGHTS.channel * channel + WEIGHTS.fresh * fresh + WEIGHTS.quality * quality + feedback;
+
+  const reasons: string[] = [];
+  if (ch && channel >= 0.25) {
+    reasons.push(
+      ch.completion !== null && ch.completionSamples >= 2 && ch.completion >= 0.6
+        ? `${ch.name ?? 'Kanál'}: dokoukáváš ${Math.round(ch.completion * 100)} %`
+        : `Kanál, který často sleduješ`,
+    );
+  }
+  if (bestTopic && interest >= 0.3) reasons.push(`Téma: ${bestTopic.label}${bestTopic.current ? ' (teď)' : ''}`);
+  if (likedMatch) reasons.push('Podobné videu, které se ti líbilo');
+  if (ageDays !== null && ageDays < 3) reasons.push('Nové');
+  return { score, reasons: reasons.slice(0, 3), parts: { interest, channel, fresh, quality, feedback } };
+}
+
+/** Výběr s pestrostí: max. `perChannel` videí jednoho kanálu, bez kopií od jiných kanálů. */
+export function diversify<T extends { channel_id: string | null; embedding: number[] | null }>(
+  sorted: T[],
+  limit: number,
+  perChannel = 2,
+): T[] {
+  const out: T[] = [];
+  const counts = new Map<string, number>();
+  for (const item of sorted) {
+    if (out.length >= limit) break;
+    const key = item.channel_id ?? '';
+    if (key && (counts.get(key) ?? 0) >= perChannel) continue;
+    // Stejné video nahrané jiným kanálem (u jednoho kanálu stačí limit perChannel).
+    if (item.embedding && out.some((o) => o.channel_id !== item.channel_id && o.embedding && dot(o.embedding, item.embedding!) > 0.97)) continue;
+    out.push(item);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return out;
+}

@@ -64,6 +64,18 @@ cd server && npm run embeddings
 
 Když embeddingy nejsou k dispozici, hledání tiše použije jen fulltext.
 
+## Pro tebe: doporučený feed a „Najdi mi video“
+
+Stránka **Pro tebe** je jeden feed videí, která jsi ještě neviděl. Kandidáti:
+- nová videa (do 45 dní) od až 40 kanálů, které nejvíc sleduješ (podle historie s větší vahou nedávných zhlédnutí); kontrola každých 6 h za 1 jednotku kvóty na kanál,
+- doporučení k tématům z **Objevuj**.
+
+Bez Shorts, přenosů a už viděných videí. Pořadí určuje shoda s tvými tématy (dlouhodobými z Přehledu i aktuálními), oblíbenost kanálu, **dokoukávání** (rozšíření hlásí, kolik z videa opravdu vidíš), čerstvost a kvalita (zhlédnutí, poměr lajků). U každého videa je důvod („Lattice Training: dokoukáváš 86 %“, „Téma: Lezení“). 👍 posílí podobná videa, 👎 video skryje a podobná sníží, „Skrýt kanál“ ho vyřadí natrvalo. Nejvýš 2 videa od jednoho kanálu.
+
+**Najdi mi video:** napiš přání vlastními slovy (např. „něco, co mě inspiruje začít natáčet, mám 20 minut“). Model z něj udělá 1–3 hledání na YouTube a délku, server kandidáty seřadí podle shody s přáním a s tebou a model vybere 3–5 videí s větou, proč právě pro tebe. Jedno hledání stojí ~100–300 jednotek kvóty YouTube (z 10 000 denně) a dvě krátká volání Gemini.
+
+Feed potřebuje `YOUTUBE_API_KEY` (zdarma): v Google Cloud Console zapni „YouTube Data API v3“, vytvoř API key omezený na toto API a dej ho do `server/.env`. Po aktualizaci rozšíření (verze 0.2.0) ho v `chrome://extensions` obnov, aby začalo hlásit dokoukávání.
+
 ## Zápisky a otázky nad knihovnou
 
 Každá analýza teď vrací i **zápisek**: shrnutí jednou větou, 3–5 hlavních myšlenek, co si vyzkoušet (konkrétně, s čísly), fakta a pojmy, vždy s odkazem na čas ve videu. Je na stránce videa nad segmenty a zůstává jen v aplikaci. Ke starším analýzám se zápisek po startu serveru jednou dopočítá z uložených segmentů (levné textové volání, video se znovu neposílá).

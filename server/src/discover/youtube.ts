@@ -24,6 +24,7 @@ export interface YouTubeVideo {
   publishedAt: string | null;
   durationS: number | null;
   viewCount: number | null;
+  likeCount: number | null;
   thumbnailUrl: string | null;
   live: boolean;
 }
@@ -76,6 +77,7 @@ export class YouTubeClient {
         if (typeof v['id'] !== 'string' || typeof v['snippet']?.title !== 'string') continue;
         const thumbs = v['snippet']?.thumbnails ?? {};
         const views = Number(v['statistics']?.viewCount);
+        const likes = Number(v['statistics']?.likeCount);
         out.push({
           youtubeId: v['id'],
           title: v['snippet'].title,
@@ -85,12 +87,41 @@ export class YouTubeClient {
           publishedAt: v['snippet'].publishedAt ?? null,
           durationS: parseIsoDuration(v['contentDetails']?.duration),
           viewCount: Number.isFinite(views) ? views : null,
+          likeCount: v['statistics']?.likeCount !== undefined && Number.isFinite(likes) ? likes : null,
           thumbnailUrl: thumbs.medium?.url ?? thumbs.high?.url ?? thumbs.default?.url ?? null,
           live: (v['snippet'].liveBroadcastContent ?? 'none') !== 'none',
         });
       }
     }
     return out;
+  }
+
+  /**
+   * Nejnovější videa kanálu přes jeho playlist nahraných videí (UC… → UU…), 1 jednotka.
+   * Neexistující nebo skrytý playlist vrací prázdný seznam.
+   */
+  async channelUploads(channelId: string, maxResults = 10): Promise<Array<{ youtubeId: string; publishedAt: string | null }>> {
+    if (!/^UC[\w-]{22}$/.test(channelId)) return [];
+    const params = new URLSearchParams({ part: 'contentDetails', playlistId: `UU${channelId.slice(2)}`, maxResults: String(maxResults) });
+    let body: Record<string, unknown>;
+    try {
+      body = await this.#get('playlistItems', params, 1);
+    } catch (error) {
+      if (error instanceof YouTubeApiError && (error.httpStatus === 404 || error.code === 'playlistNotFound')) return [];
+      throw error;
+    }
+    return (Array.isArray(body['items']) ? body['items'] : [])
+      .map((i) => (i as { contentDetails?: { videoId?: unknown; videoPublishedAt?: unknown } }).contentDetails)
+      .filter((c): c is { videoId: string; videoPublishedAt?: unknown } => typeof c?.videoId === 'string' && /^[\w-]{11}$/.test(c.videoId))
+      .map((c) => ({ youtubeId: c.videoId, publishedAt: typeof c.videoPublishedAt === 'string' ? c.videoPublishedAt : null }));
+  }
+
+  /** @handle → ID kanálu (UC…), 1 jednotka; null, když kanál neexistuje. */
+  async channelIdForHandle(handle: string): Promise<string | null> {
+    const params = new URLSearchParams({ part: 'id', forHandle: handle.startsWith('@') ? handle : `@${handle}` });
+    const body = await this.#get('channels', params, 1);
+    const id = (Array.isArray(body['items']) ? body['items'][0] : undefined) as { id?: unknown } | undefined;
+    return typeof id?.id === 'string' ? id.id : null;
   }
 
   async #get(resource: string, params: URLSearchParams, cost: number): Promise<Record<string, unknown>> {

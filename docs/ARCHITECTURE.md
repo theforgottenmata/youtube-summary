@@ -79,6 +79,13 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
 - Starší běhy (v1) se znovu nepouštějí: znovupoužití běhu ignoruje verzi zadání. `NotesService` dopočítá zápisek z uložených (i opravených) segmentů textovým voláním (`note-from-segments-v1`).
 - `POST /api/ask`: `SearchService` (hybridní) → max. 12 segmentů jako číslované zdroje → `generateContent` se schématem `{answer, coverage, disagreements}`. Zdroje jsou v zadání označené jako data, ne pokyny; citace mimo rozsah se odstraní. Bez zdrojů se model nevolá. Uloženo v `asks` (`GET /api/ask` = historie).
 
+## Feed „Pro tebe“
+
+- Kandidáti (`FeedService.refresh`): kanály z historie (2 roky, poločas 90 dní, × dokoukávání) → top 40 → `playlistItems` (UC… → UU…, 1 jednotka), @handle → `channels?forHandle` (1 jednotka, uloženo v `feed_channels`) → `videos` (detaily) + doporučení z Objevuj. Ukládá `feed_items` s embeddingem textu (název, kanál, popis).
+- Skóre (`scoring.ts`): 0,45 zájem (max. podobnost k tématům Přehledu × vývoj a Objevuj) + 0,25 kanál + 0,15 čerstvost (poločas 14 dní) + 0,15 kvalita + 👍/👎 (podobnost k ohodnoceným). Výběr: max. 2 na kanál, bez kopií od jiných kanálů.
+- Dokoukávání: rozšíření posílá `POST /api/live/progress` (viděné sekundy bez reklam a pauz, délka) → `watch_progress`.
+- Najdi mi video: Gemini plán (dotazy, délka) → `search` (100 jednotek/dotaz) + feed → embeddingy → 0,65 shoda s přáním + 0,35 osobní skóre → top 12 → Gemini výběr 3–5 s důvodem → `intent_searches`; vybraná videa se uloží do feedu kvůli 👍/👎.
+
 ## Přehled (dlouhodobá témata a znalostní karty)
 
 - `OverviewService.rebuild`: celá historie (embeddingy názvů) → vážené sférické k-means nad max. 4 000 nejsledovanějšími videi (k = √(n/10), 4–24), pak přiřazení všech videí → pojmenování (`GeminiTopicLabeler`) → sloučení stejných názvů → témata s podílem ≥ 1 % a ≥ 5 videi, max. 20. Ukládá `overview_profiles`, `overview_topics` (měsíční počty, kanály, vývoj) a `overview_topic_videos`.
