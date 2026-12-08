@@ -101,8 +101,9 @@ export class DiscoverRepository {
   async listVideosNeedingEmbedding(model: string, limit: number) {
     const { rows } = await this.#db.query<{ video_id: string; content: string; content_hash: string }>(
       `with docs as (
-         select v.id as video_id, concat_ws(E'\\n', v.title, 'Kanál: ' || v.channel_name) as content
+         select v.id as video_id, concat_ws(E'\\n', v.title, 'Kanál: ' || v.channel_name, vd.summary) as content
            from videos v
+           left join video_details vd on vd.video_id = v.id
           where v.title is not null and exists (select 1 from library_items li where li.video_id = v.id)
        )
        select d.video_id, d.content, md5(d.content) as content_hash
@@ -112,6 +113,52 @@ export class DiscoverRepository {
       [model, limit],
     );
     return rows;
+  }
+
+  /** Videa z knihovny, ke kterým se ještě nestahoval popis a štítky (nejdřív nejsledovanější). */
+  async listVideosNeedingDetails(limit: number) {
+    const { rows } = await this.#db.query<{ video_id: string; youtube_id: string }>(
+      `with w as (select video_id, count(*) as n from watch_events group by video_id)
+       select v.id as video_id, v.youtube_id
+         from videos v
+         left join video_details vd on vd.video_id = v.id
+         left join w on w.video_id = v.id
+        where vd.video_id is null and v.title is not null
+          and exists (select 1 from library_items li where li.video_id = v.id)
+        order by coalesce(w.n, 0) desc, v.created_at desc, v.id
+        limit $1`,
+      [limit],
+    );
+    return rows;
+  }
+
+  async saveVideoDetails(
+    items: Array<{ videoId: string; available: boolean; categoryId: string | null; tags: string[]; description: string | null; summary: string | null }>,
+  ) {
+    if (items.length === 0) return;
+    await this.#db.query(
+      `insert into video_details (video_id, available, category_id, tags, description, summary)
+       select x.video_id, x.available, x.category_id, coalesce(x.tags, '[]'::jsonb), x.description, x.summary
+         from jsonb_to_recordset($1::jsonb) as x(video_id uuid, available boolean, category_id text, tags jsonb, description text, summary text)
+       on conflict (video_id) do update set available = excluded.available, category_id = excluded.category_id, tags = excluded.tags,
+         description = excluded.description, summary = excluded.summary, fetched_at = now()`,
+      [
+        JSON.stringify(
+          items.map((i) => ({ video_id: i.videoId, available: i.available, category_id: i.categoryId, tags: i.tags, description: i.description, summary: i.summary })),
+        ),
+      ],
+    );
+  }
+
+  async videoDetailsStats(userId: string): Promise<{ fetched: number; total: number }> {
+    const { rows } = await this.#db.query<{ fetched: number; total: number }>(
+      `select count(vd.video_id)::int as fetched, count(*)::int as total
+         from library_items li join videos v on v.id = li.video_id
+         left join video_details vd on vd.video_id = v.id
+        where li.user_id = $1 and v.title is not null`,
+      [userId],
+    );
+    return rows[0] ?? { fetched: 0, total: 0 };
   }
 
   async saveVideoEmbeddings(model: string, items: Array<{ videoId: string; contentHash: string; embedding: number[] }>) {

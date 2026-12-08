@@ -27,6 +27,9 @@ export interface YouTubeVideo {
   likeCount: number | null;
   thumbnailUrl: string | null;
   live: boolean;
+  /** Štítky autora (bývají jen u části videí). */
+  tags?: string[];
+  categoryId?: string | null;
 }
 
 /** ISO 8601 délka („PT1H2M3S“) → sekundy. */
@@ -90,6 +93,8 @@ export class YouTubeClient {
           likeCount: v['statistics']?.likeCount !== undefined && Number.isFinite(likes) ? likes : null,
           thumbnailUrl: thumbs.medium?.url ?? thumbs.high?.url ?? thumbs.default?.url ?? null,
           live: (v['snippet'].liveBroadcastContent ?? 'none') !== 'none',
+          tags: Array.isArray(v['snippet'].tags) ? v['snippet'].tags.filter((t: unknown): t is string => typeof t === 'string').slice(0, 30) : [],
+          categoryId: typeof v['snippet'].categoryId === 'string' ? v['snippet'].categoryId : null,
         });
       }
     }

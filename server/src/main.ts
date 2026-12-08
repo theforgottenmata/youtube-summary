@@ -17,6 +17,7 @@ import { DiscoverRepository } from './discover/discover-repository.ts';
 import { DiscoverService } from './discover/discover-service.ts';
 import { GeminiTopicLabeler } from './discover/labeler.ts';
 import { YouTubeClient } from './discover/youtube.ts';
+import { VideoDetailsFetcher } from './discover/video-details.ts';
 import { NotesService } from './notes/notes-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
@@ -49,11 +50,21 @@ const embedder =
       })
     : null;
 const discoverRepository = new DiscoverRepository(db);
+const youtube = config.youtubeApiKey
+  ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) })
+  : null;
 const indexer = embedder
   ? new EmbeddingIndexer({
       repository,
       embedder,
       discover: discoverRepository,
+      details: youtube
+        ? new VideoDetailsFetcher({
+            discover: discoverRepository,
+            youtube,
+            log: (message, details) => console.log(`[detaily] ${message}`, details ? JSON.stringify(details) : ''),
+          })
+        : null,
       // ~100 textů za 2,1 s ≈ 2 850 za minutu (pod minutovým limitem API).
       pauseMs: 2100,
       log: (message, details) => console.log(`[hledání] ${message}`, details ? JSON.stringify(details) : ''),
@@ -101,9 +112,6 @@ const sync =
     : null;
 if (!sync) console.warn('GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET nejsou nastavené: připojení účtu YouTube je vypnuté.');
 
-const youtube = config.youtubeApiKey
-  ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) })
-  : null;
 if (!youtube) console.warn('YOUTUBE_API_KEY není nastaven: feed a doporučení nových videí jsou vypnuté.');
 const discover = new DiscoverService({
   discover: discoverRepository,

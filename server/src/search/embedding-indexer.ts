@@ -1,6 +1,7 @@
 import type { Repository } from '../db/repository.ts';
 import { EmbeddingError, MAX_BATCH, type TextEmbedder } from '../gemini/embeddings.ts';
 import type { DiscoverRepository } from '../discover/discover-repository.ts';
+import type { VideoDetailsFetcher } from '../discover/video-details.ts';
 
 /**
  * Dopočítává embeddingy segmentů na pozadí: po startu (stávající analýzy), po každé nové
@@ -11,6 +12,7 @@ export class EmbeddingIndexer {
   readonly #embedder: TextEmbedder;
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
   readonly #discover: DiscoverRepository | null;
+  readonly #details: VideoDetailsFetcher | null;
   readonly #pauseMs: number;
   readonly #retryDelayMs: number;
   #running: Promise<void> | null = null;
@@ -22,6 +24,8 @@ export class EmbeddingIndexer {
     embedder: TextEmbedder;
     /** Když je zadané, doplňuje i embeddingy názvů videí z historie (pro Objevuj). */
     discover?: DiscoverRepository | null;
+    /** Když je zadané, před embeddingy videí doplní jejich popis a štítky z YouTube. */
+    details?: VideoDetailsFetcher | null;
     /** Pauza mezi dávkami (šetrnost k limitům API při prvním doplnění tisíců videí). */
     pauseMs?: number;
     retryDelayMs?: number;
@@ -31,6 +35,7 @@ export class EmbeddingIndexer {
     this.#embedder = options.embedder;
     this.#log = options.log ?? (() => {});
     this.#discover = options.discover ?? null;
+    this.#details = options.details ?? null;
     this.#pauseMs = options.pauseMs ?? 0;
     this.#retryDelayMs = options.retryDelayMs ?? 65_000;
   }
@@ -71,6 +76,14 @@ export class EmbeddingIndexer {
       await this.#pause();
     }
     if (!this.#discover) return total;
+    if (this.#details) {
+      // Chyba detailů nesmí zastavit embeddingy: video se pak zakóduje jen z názvu a kanálu.
+      try {
+        await this.#details.runOnce();
+      } catch (error) {
+        this.#log('Detaily videí selhaly', { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
     for (;;) {
       const batch = await this.#discover.listVideosNeedingEmbedding(this.#embedder.model, MAX_BATCH);
       if (batch.length === 0) break;
