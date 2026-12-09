@@ -116,14 +116,16 @@ Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jak
 
 Instalace (Chrome, Edge, Brave, Arc): `chrome://extensions` → zapnout **Režim pro vývojáře** → **Načíst rozbalené** → vybrat složku `extension`. Server musí běžet (`npm start`).
 
-- Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 5 za 24 h, ~0,16 USD za video). Za limitem se video jen uloží do knihovny a analyzovat ho jde tlačítkem.
+- Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 5 za 24 h). Za limitem se video jen uloží do knihovny a analyzovat ho jde tlačítkem.
 - Shorts jsou ve výchozím stavu vypnuté; práh, Shorts a adresu serveru změníš v okně rozšíření.
 - Funguje jen v prohlížeči na počítači, kde běží server. Videa z mobilu nebo TV doplní denní synchronizace účtu (níže).
 - Rozšíření posílá jen ID, název a kanál sledovaného videa, a jen na `127.0.0.1`/`localhost`.
 
 ## Připojení účtu YouTube (automatická analýza nových videí)
 
-Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie a **nově zhlédnutá videa** (od okamžiku připojení) rovnou analyzuje. Stará historie se automaticky neanalyzuje. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 5 videí za 24 h, ~0,16 USD za video; `0` automatickou analýzu vypne).
+Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie a **nově zhlédnutá videa** (od okamžiku připojení) rovnou analyzuje. Stará historie se automaticky neanalyzuje.
+
+**Cena analýzy.** Většinu ceny tvoří obraz videa. Model proto ve výchozím stavu vidí jeden snímek za 5 sekund (`ANALYSIS_FPS=0.2`); řeč slyší celou, takže shrnutí, poznatky i časy zůstávají, jen popis obrazu je hrubší. Přemýšlení modelu je nastavené na `GEMINI_THINKING=low` (týká se i pojmenování témat a karet). `ANALYSIS_FPS=default` a `GEMINI_THINKING=default` vrátí plné nastavení. Skutečnou spotřebu tokenů ukazuje detail videa. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 5 videí za 24 h; `0` automatickou analýzu vypne).
 
 Jednorázové nastavení v Google Cloud Console (zhruba 10 minut):
 

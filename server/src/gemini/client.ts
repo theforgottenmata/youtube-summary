@@ -26,6 +26,19 @@ export interface GeminiClientOptions {
   baseUrl?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  /** Snímků za sekundu při analýze videa (null = výchozí API, 1 snímek/s). */
+  analysisFps?: number | null;
+  /**
+   * Úroveň přemýšlení pro všechna volání (low/medium/high), pokud si ji požadavek neurčí sám.
+   * Použije se jen u modelů Gemini 3 a novějších; null = výchozí modelu.
+   */
+  thinkingLevel?: string | null;
+}
+
+/** thinkingLevel podporují modely Gemini 3 a novější; starším by požadavek s ním selhal. */
+export function supportsThinkingLevel(model: string): boolean {
+  const major = /^gemini-(\d+)/.exec(model)?.[1];
+  return major !== undefined && Number(major) >= 3;
 }
 
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
@@ -42,6 +55,8 @@ export class GeminiClient implements VideoAnalyzer {
   readonly #baseUrl: string;
   readonly #timeoutMs: number;
   readonly #fetch: typeof fetch;
+  readonly #analysisFps: number | null;
+  readonly #thinkingLevel: string | null;
 
   constructor(options: GeminiClientOptions) {
     if (!options.apiKey) throw new Error('GeminiClient vyžaduje API klíč.');
@@ -50,14 +65,22 @@ export class GeminiClient implements VideoAnalyzer {
     this.#baseUrl = options.baseUrl ?? DEFAULT_BASE_URL;
     this.#timeoutMs = options.timeoutMs ?? 5 * 60_000;
     this.#fetch = options.fetchImpl ?? fetch;
+    this.#analysisFps = options.analysisFps ?? null;
+    this.#thinkingLevel = options.thinkingLevel && supportsThinkingLevel(options.model) ? options.thinkingLevel : null;
   }
 
   async analyze(videoUrl: string): Promise<unknown> {
-    return this.generate(buildSegmentsRequest(videoUrl));
+    return this.generate(buildSegmentsRequest(videoUrl, { fps: this.#analysisFps }));
   }
 
   /** Obecné volání generateContent s vlastním tělem požadavku (např. textové úlohy). */
   async generate(request: Record<string, unknown>): Promise<unknown> {
+    if (this.#thinkingLevel) {
+      const config = (request['generationConfig'] ?? {}) as Record<string, unknown>;
+      if (!config['thinkingConfig']) {
+        request = { ...request, generationConfig: { ...config, thinkingConfig: { thinkingLevel: this.#thinkingLevel } } };
+      }
+    }
     const url = `${this.#baseUrl}/models/${encodeURIComponent(this.model)}:generateContent`;
     let response: Response;
     try {

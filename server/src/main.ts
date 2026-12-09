@@ -36,6 +36,8 @@ const analyzer = config.geminiApiKey
   ? new GeminiClient({
       apiKey: config.geminiApiKey,
       model: config.geminiModel,
+      analysisFps: config.analysisFps,
+      thinkingLevel: config.geminiThinking,
       ...(config.geminiBaseUrl ? { baseUrl: config.geminiBaseUrl } : {}),
     })
   : null;

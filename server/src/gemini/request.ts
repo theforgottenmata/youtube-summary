@@ -46,12 +46,22 @@ const PROMPT = [
   'Vrať pouze JSON podle zadaného schématu.',
 ].join('\n');
 
-export function buildSegmentsRequest(videoUrl: string): Record<string, unknown> {
+export interface SegmentsRequestOptions {
+  /**
+   * Snímků za sekundu, které model z videa vidí (výchozí API 1). Obraz tvoří většinu ceny analýzy;
+   * zvuk (řeč) se počítá vždy celý, takže řidší snímky ušetří hodně a obsah zůstane.
+   */
+  fps?: number | null;
+}
+
+export function buildSegmentsRequest(videoUrl: string, options: SegmentsRequestOptions = {}): Record<string, unknown> {
+  const video: Record<string, unknown> = { fileData: { fileUri: videoUrl } };
+  if (options.fps) video['videoMetadata'] = { fps: options.fps };
   return {
     contents: [
       {
         role: 'user',
-        parts: [{ fileData: { fileUri: videoUrl } }, { text: PROMPT }],
+        parts: [video, { text: PROMPT }],
       },
     ],
     generationConfig: {

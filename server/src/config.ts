@@ -6,6 +6,10 @@ export interface Config {
   dataDir: string;
   geminiApiKey: string | null;
   geminiModel: string;
+  /** Snímků za sekundu při analýze videa; null = výchozí API (1). Obraz je většina ceny. */
+  analysisFps: number | null;
+  /** Úroveň přemýšlení modelu (low/medium/high/xhigh); null = výchozí modelu. */
+  geminiThinking: string | null;
   /** Jen pro testy proti lokální napodobenině API. */
   geminiBaseUrl: string | null;
   staticDir: string;
@@ -43,6 +47,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     geminiApiKey: env['GEMINI_API_KEY']?.trim() || null,
     geminiModel: env['GEMINI_MODEL']?.trim() || 'gemini-4-hydrogen',
     geminiBaseUrl: env['GEMINI_BASE_URL']?.trim() || null,
+    analysisFps: analysisFps(env['ANALYSIS_FPS']),
+    geminiThinking: geminiThinking(env['GEMINI_THINKING']),
     staticDir: env['STATIC_DIR'] ?? `${serverRoot}../web/dist/web/browser`,
     userId: 'local',
     googleClientId: env['GOOGLE_CLIENT_ID']?.trim() || null,
@@ -68,4 +74,21 @@ function nonNegativeInt(value: string | undefined, fallback: number): number {
 function embeddingModel(value: string | undefined): string | null {
   const model = value?.trim() || 'gemini-embedding-001';
   return model === 'off' ? null : model;
+}
+
+/** Výchozí 0,2 (snímek po 5 s): řeč se slyší celá, obraz stačí na popis scén. „default“ = 1 snímek/s. */
+function analysisFps(value: string | undefined): number | null {
+  const v = value?.trim();
+  if (!v) return 0.2;
+  if (v === 'default') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 && n <= 24 ? n : 0.2;
+}
+
+/** Výchozí „low“: zadání jsou jasná (shrnutí, třídění), hluboké přemýšlení jen prodražuje výstup. */
+function geminiThinking(value: string | undefined): string | null {
+  const v = value?.trim().toLowerCase();
+  if (!v) return 'low';
+  if (v === 'default') return null;
+  return ['low', 'medium', 'high', 'xhigh'].includes(v) ? v : 'low';
 }
