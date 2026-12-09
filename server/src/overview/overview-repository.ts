@@ -285,7 +285,7 @@ export class OverviewRepository {
       }
       // Staré profily pryč; jejich karty ztratí téma (set null) a přenesou se na nejpodobnější nová.
       await tx.query(`delete from overview_profiles where user_id = $1 and id <> $2`, [userId, profileId]);
-      // Karta přejde jen na téma, které obsahuje většinu videí, ze kterých vznikla
+      // Karta přejde jen na téma, které obsahuje víc než polovinu videí, ze kterých vznikla
       // (podobnost středů velkých témat je skoro vždy vysoká, takže by karty skákaly k cizím tématům).
       for (const [i, t] of topics.entries()) {
         await tx.query(
@@ -294,7 +294,7 @@ export class OverviewRepository {
                           lateral (select count(distinct s->>'videoId') as total,
                                           count(distinct s->>'videoId') filter (where s->>'videoId' = any($3::text[])) as hit
                                      from jsonb_array_elements(c.sources) s) x
-                         where c.user_id = $2 and c.topic_id is null and x.total > 0 and x.hit * 2 >= x.total
+                         where c.user_id = $2 and c.topic_id is null and x.total > 0 and x.hit * 2 > x.total
                          order by x.hit desc limit 1)`,
           [topicIds[i], userId, t.members.map((m) => m.videoId), t.label],
         );
