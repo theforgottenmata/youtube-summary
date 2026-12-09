@@ -285,26 +285,47 @@ export class OverviewRepository {
       }
       // Staré profily pryč; jejich karty ztratí téma (set null) a přenesou se na nejpodobnější nová.
       await tx.query(`delete from overview_profiles where user_id = $1 and id <> $2`, [userId, profileId]);
+      // Karta přejde jen na téma, které obsahuje většinu videí, ze kterých vznikla
+      // (podobnost středů velkých témat je skoro vždy vysoká, takže by karty skákaly k cizím tématům).
       for (const [i, t] of topics.entries()) {
         await tx.query(
-          `update knowledge_cards set topic_id = $1, label = $5
-            where id = (select id from knowledge_cards
-                         where user_id = $2 and topic_id is null and 1 - (centroid <=> $3::vector) >= $4
-                         order by centroid <=> $3::vector limit 1)`,
-          [topicIds[i], userId, vectorLiteral(t.centroid), CARD_CARRY_OVER_SIMILARITY, t.label],
+          `update knowledge_cards set topic_id = $1, label = $4
+            where id = (select c.id from knowledge_cards c,
+                          lateral (select count(distinct s->>'videoId') as total,
+                                          count(distinct s->>'videoId') filter (where s->>'videoId' = any($3::text[])) as hit
+                                     from jsonb_array_elements(c.sources) s) x
+                         where c.user_id = $2 and c.topic_id is null and x.total > 0 and x.hit * 2 >= x.total
+                         order by x.hit desc limit 1)`,
+          [topicIds[i], userId, t.members.map((m) => m.videoId), t.label],
         );
       }
       await tx.query(`delete from knowledge_cards where user_id = $1 and topic_id is null`, [userId]);
-      // Ruční volba učení/zábava se přenese na nejpodobnější nové téma.
+      // Ruční volba učení/zábava: každá volba jen na své nejpodobnější téma a jen když je i ona
+      // pro to téma nejpodobnější (párování 1:1), ať se jedna volba nerozleje na víc témat.
+      const { rows: choices } = await tx.query<{ kind: 'learn' | 'fun'; centroid: string }>(
+        `select kind, centroid::text as centroid from topic_kind_choices where user_id = $1`,
+        [userId],
+      );
+      const choiceVectors = choices.map((c) => parseVector(c.centroid));
+      const sim = (a: number[], b: number[]) => a.reduce((acc, x, d) => acc + x * b[d]!, 0);
+      const bestTopic = choiceVectors.map((v) => {
+        let best = -1;
+        let bestSim = -Infinity;
+        topics.forEach((t, i) => {
+          const x = sim(v, t.centroid);
+          if (x > bestSim) [best, bestSim] = [i, x];
+        });
+        return bestSim >= CARD_CARRY_OVER_SIMILARITY ? best : -1;
+      });
       for (const [i, t] of topics.entries()) {
-        await tx.query(
-          `update overview_topics set kind = c.kind, kind_manual = true
-             from (select kind from topic_kind_choices
-                    where user_id = $2 and 1 - (centroid <=> $3::vector) >= $4
-                    order by centroid <=> $3::vector limit 1) c
-            where overview_topics.id = $1`,
-          [topicIds[i], userId, vectorLiteral(t.centroid), CARD_CARRY_OVER_SIMILARITY],
-        );
+        let pick = -1;
+        let pickSim = -Infinity;
+        choiceVectors.forEach((v, c) => {
+          if (bestTopic[c] !== i) return;
+          const x = sim(v, t.centroid);
+          if (x > pickSim) [pick, pickSim] = [c, x];
+        });
+        if (pick >= 0) await tx.query(`update overview_topics set kind = $2, kind_manual = true where id = $1`, [topicIds[i], choices[pick]!.kind]);
       }
       return profileId;
     });

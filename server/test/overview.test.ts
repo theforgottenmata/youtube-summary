@@ -32,7 +32,7 @@ after(async () => {
 });
 beforeEach(async () => {
   await db.exec(
-    'truncate videos, library_items, analysis_runs, segments, watch_events, history_imports, video_embeddings, overview_profiles, knowledge_cards, video_notes cascade',
+    'truncate videos, library_items, analysis_runs, segments, watch_events, history_imports, video_embeddings, overview_profiles, knowledge_cards, video_notes, topic_kind_choices cascade',
   );
 });
 
@@ -218,6 +218,35 @@ describe('stabilita a čistota témat', () => {
     // Ruční „pojmenovat znovu“: názvy od modelu.
     await again.rebuild(USER, { rename: true });
     assert.ok((await again.state(USER)).topics.every((t) => t.label.endsWith('(nově)')));
+  });
+});
+
+describe('přenos karet a ručních voleb', () => {
+  test('karta přejde jen na téma s jejími videi, ne na téma s podobným středem', async () => {
+    await setup();
+    const ids = [await videoId('CLIMB000000'), await videoId('CLIMB000001'), await videoId('COOK0000000'), await videoId('COOK0000001')];
+    const dim = 768;
+    const vec = (i: number) => Array.from({ length: dim }, (_, d) => (d === i ? 1 : 0));
+    const topic = (label: string, centroid: number[], members: string[]) => ({
+      label, videoCount: members.length, watchCount: members.length, share: 0.5, firstWatchedAt: null, lastWatchedAt: null,
+      trend: 'steady' as const, monthly: {}, channels: [], centroid, exampleVideoIds: [], members: members.map((videoId) => ({ videoId, similarity: 1 })),
+    });
+    const meta = { model: 'fake-embedding', videosUsed: 4, watchesUsed: 4, labeledBy: 'test', firstWatchedAt: null, lastWatchedAt: null };
+    await overviewRepo.saveProfile(USER, meta, [topic('Lezení', vec(0), ids.slice(0, 2)), topic('Vaření', vec(1), ids.slice(2))]);
+    const climb = (await overviewRepo.latestProfile(USER))!.topics.find((t) => t.label === 'Lezení')!;
+    await overviewRepo.saveCard(USER, climb.id, {
+      label: 'Lezení', centroid: vec(0), notesHash: 'h', notesUsed: 2, overview: 'Karta o lezení.', principles: [], actions: [], disagreements: [], gaps: [], model: 'm',
+      sources: ids.slice(0, 2).map((videoId, n) => ({ n: n + 1, videoId, youtubeId: 'x', title: null, channelName: null, startS: null, text: 't' })),
+    });
+    await db.query(`insert into topic_kind_choices (user_id, label, centroid, kind) values ($1, 'Lezení', $2::vector, 'fun')`, [USER, `[${vec(0).join(',')}]`]);
+
+    // Nový přepočet: téma se středem lezení má jiná videa; videa lezení jsou v „Hory“ s jiným středem.
+    await overviewRepo.saveProfile(USER, meta, [topic('Hudba', vec(0), ids.slice(2)), topic('Hory', vec(2), ids.slice(0, 2))]);
+    const after = (await overviewRepo.latestProfile(USER))!.topics;
+    const cards = await overviewRepo.listCards(USER);
+    assert.equal(cards.length, 1);
+    assert.equal(after.find((t) => t.id === cards[0]!.topic_id)!.label, 'Hory', 'karta jde za svými videi');
+    assert.equal(after.filter((t) => t.kind_manual).length, 1, 'ruční volba jen na jedno téma');
   });
 });
 
