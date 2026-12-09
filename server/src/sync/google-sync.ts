@@ -1,3 +1,4 @@
+import type { AutoAnalysisPolicy } from '../live/auto-policy.ts';
 import type { GoogleConnectionRow, PortabilityJobRow, Repository } from '../db/repository.ts';
 import { GoogleOAuth, OAuthError, YOUTUBE_ACTIVITY_RESOURCE, YOUTUBE_ACTIVITY_SCOPE } from '../google/oauth.ts';
 import { extractActivityItems, PortabilityClient, PortabilityError } from '../google/portability.ts';
@@ -18,6 +19,8 @@ export interface GoogleSyncOptions {
   cipher: TokenCipher;
   /** Max. automatických analýz za posledních 24 hodin. 0 = automatická analýza vypnutá. */
   dailyLimit: number;
+  /** Které video stojí za automatickou analýzu (jen témata učení); bez něj všechna. */
+  policy?: AutoAnalysisPolicy | null;
   /** Po importu nové historie (např. dopočítat embeddingy názvů). */
   onHistoryImported?: () => void;
   now?: () => Date;
@@ -56,6 +59,7 @@ export class GoogleSyncService {
   readonly #now: () => Date;
   readonly #log: (message: string, details?: Record<string, unknown>) => void;
   readonly dailyLimit: number;
+  readonly #policy: AutoAnalysisPolicy | null;
   readonly #onHistoryImported: () => void;
   /** Jedna synchronizace na uživatele naráz (plánovač a tlačítko se nesmí překrývat). */
   readonly #running = new Map<string, Promise<SyncOutcome>>();
@@ -67,6 +71,7 @@ export class GoogleSyncService {
     this.#portability = options.portability;
     this.#cipher = options.cipher;
     this.dailyLimit = Math.max(0, Math.floor(options.dailyLimit));
+    this.#policy = options.policy ?? null;
     this.#now = options.now ?? (() => new Date());
     this.#log = options.log ?? (() => {});
     this.#onHistoryImported = options.onHistoryImported ?? (() => {});
@@ -266,13 +271,17 @@ export class GoogleSyncService {
   async #autoAnalyze(connection: GoogleConnectionRow): Promise<number> {
     if (this.dailyLimit === 0 || !this.#service.analyzerConfigured) return 0;
     const used = await this.#repo.countAutoRunsSince(new Date(this.#now().getTime() - 24 * HOUR));
-    const candidates = await this.#repo.listAutoAnalysisCandidates(
-      connection.user_id,
-      connection.analyze_from,
-      this.dailyLimit - used,
-    );
+    const free = this.dailyLimit - used;
+    if (free <= 0) return 0;
+    // Víc kandidátů, protože zábavná videa se přeskočí (analýza jen u témat učení).
+    const candidates = await this.#repo.listAutoAnalysisCandidates(connection.user_id, connection.analyze_from, free * 10);
     let started = 0;
     for (const { video_id } of candidates) {
+      if (started >= free) break;
+      if (this.#policy) {
+        const video = await this.#repo.findVideo(video_id);
+        if (!video || !(await this.#policy.learningTopic(connection.user_id, video)).learning) continue;
+      }
       const result = await this.#service.analyze(connection.user_id, video_id, { trigger: 'auto' });
       if (result.outcome === 'started') started++;
     }

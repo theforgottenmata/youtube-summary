@@ -9,7 +9,9 @@ import { ImportService } from '../src/import/import-service.ts';
 import { LiveWatchService } from '../src/live/live-watch.ts';
 import { createApp } from '../src/http/app.ts';
 import { parseTakeoutWatchHistory } from '../src/history/takeout.ts';
-import { fixture, StubAnalyzer } from './helpers.ts';
+import { AutoAnalysisPolicy } from '../src/live/auto-policy.ts';
+import type { OverviewRepository } from '../src/overview/overview-repository.ts';
+import { ConceptEmbedder, fixture, StubAnalyzer } from './helpers.ts';
 
 let db: PGlite;
 let repo: Repository;
@@ -39,6 +41,16 @@ beforeEach(async () => {
   analyzer.calls = [];
 });
 
+const progress = async (body: unknown) => {
+  const res = await fetch(`${base}/api/live/progress`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as any };
+};
+/** Hlášení + průběh: 10 minut z 20minutového videa. */
+const watch = async (url: string) => {
+  await report({ url });
+  return progress({ url, watchedSeconds: 600, durationSeconds: 1200 });
+};
+
 const report = async (body: unknown, contentType = 'application/json') => {
   const res = await fetch(`${base}/api/live/watch`, {
     method: 'POST',
@@ -48,7 +60,7 @@ const report = async (body: unknown, contentType = 'application/json') => {
   return { status: res.status, body: (await res.json()) as any };
 };
 
-test('živé hlášení: video do knihovny a historie, analýza hned; obnovení stránky nic nezdvojí', async () => {
+test('živé hlášení: video do knihovny a historie; analýza až po zhlédnutí poloviny; nic se nezdvojí', async () => {
   const first = await report({
     url: 'https://www.youtube.com/watch?v=LIVEVIDEO01&t=5s',
     title: 'Živé video',
@@ -57,14 +69,22 @@ test('živé hlášení: video do knihovny a historie, analýza hned; obnovení 
     watchedAt: '2026-12-05T11:59:00Z',
   });
   assert.equal(first.status, 200);
-  assert.equal(first.body.analysis, 'started');
+  assert.equal(first.body.analysis, 'waiting', 'na začátku sledování se nic neplatí');
   assert.equal(first.body.eventCreated, true);
   assert.equal(first.body.video.title, 'Živé video');
-  assert.equal(first.body.run.status, 'queued');
+  assert.equal(first.body.run, null);
+  assert.equal(analyzer.calls.length, 0);
 
-  const again = await report({ url: 'https://youtu.be/LIVEVIDEO01' });
+  const early = await progress({ url: 'LIVEVIDEO01', watchedSeconds: 300, durationSeconds: 1200 });
+  assert.equal(early.body.analysis, 'waiting');
+  assert.equal(early.body.reason, 'not_watched_enough');
+
+  const half = await progress({ url: 'LIVEVIDEO01', watchedSeconds: 600, durationSeconds: 1200 });
+  assert.equal(half.body.analysis, 'started');
+  assert.equal(half.body.run.status, 'queued');
+
+  const again = await progress({ url: 'LIVEVIDEO01', watchedSeconds: 660, durationSeconds: 1200 });
   assert.ok(['in_progress', 'reused'].includes(again.body.analysis), 'druhá analýza se nespustí');
-  assert.equal(again.body.eventCreated, false);
 
   await service.whenIdle();
   const done = await report({ url: 'LIVEVIDEO01' });
@@ -74,15 +94,47 @@ test('živé hlášení: video do knihovny a historie, analýza hned; obnovení 
   assert.equal(done.body.autoRunsLast24h, 1);
 });
 
+test('krátká a příliš dlouhá videa se automaticky neanalyzují', async () => {
+  await report({ url: 'LIVEVIDEO01' });
+  const short = await progress({ url: 'LIVEVIDEO01', watchedSeconds: 100, durationSeconds: 100 });
+  assert.deepEqual([short.body.analysis, short.body.reason], ['skipped', 'too_short']);
+  await report({ url: 'LIVEVIDEO02' });
+  const long = await progress({ url: 'LIVEVIDEO02', watchedSeconds: 1800, durationSeconds: 3 * 3600 });
+  assert.deepEqual([long.body.analysis, long.body.reason], ['skipped', 'too_long']);
+  assert.equal(analyzer.calls.length, 0);
+});
+
 test('denní limit platí i pro živé hlášení; hotová analýza se vrátí i za limitem', async () => {
-  assert.equal((await report({ url: 'LIVEVIDEO01' })).body.analysis, 'started');
-  assert.equal((await report({ url: 'LIVEVIDEO02' })).body.analysis, 'started');
-  const over = await report({ url: 'LIVEVIDEO03' });
+  assert.equal((await watch('LIVEVIDEO01')).body.analysis, 'started');
+  assert.equal((await watch('LIVEVIDEO02')).body.analysis, 'started');
+  const over = await watch('LIVEVIDEO03');
   assert.equal(over.body.analysis, 'limit_reached');
   assert.equal(over.body.run, null);
-  assert.equal(over.body.video.youtubeId, 'LIVEVIDEO03', 'video se do knihovny uloží i tak');
   await service.whenIdle();
   assert.equal((await report({ url: 'LIVEVIDEO01' })).body.analysis, 'reused');
+});
+
+test('zábavné téma se automaticky neanalyzuje, téma učení ano', async () => {
+  const embedder = new ConceptEmbedder();
+  const topics = [
+    { label: 'Lezení', kind: 'learn', centroid: embedder.vector('lezení hangboard') },
+    { label: 'Humor', kind: 'fun', centroid: embedder.vector('vtipné pranky') },
+  ];
+  const overview = { latestProfile: async () => ({ profile: {}, topics }) } as unknown as OverviewRepository;
+  const policy = new AutoAnalysisPolicy({ overview, embedder });
+  const live = new LiveWatchService({ repository: repo, service, dailyLimit: 5, policy, now: () => clock.now });
+  const video = await repo.recordLiveWatch('local', 'LIVEVIDEO05', 'https://www.youtube.com/watch?v=LIVEVIDEO05', {
+    title: 'Vtipné pranky', channelName: null, channelUrl: null, watchedAt: clock.now,
+  });
+  const fun = await live.progress('local', { url: 'LIVEVIDEO05', watchedSeconds: 900, durationSeconds: 1200 });
+  assert.deepEqual([fun!.analysis, fun!.reason, fun!.topic], ['skipped', 'not_learning', 'Humor']);
+  await repo.recordLiveWatch('local', 'LIVEVIDEO06', 'https://www.youtube.com/watch?v=LIVEVIDEO06', {
+    title: 'Hangboard trénink lezení', channelName: null, channelUrl: null, watchedAt: clock.now,
+  });
+  const learn = await live.progress('local', { url: 'LIVEVIDEO06', watchedSeconds: 900, durationSeconds: 1200 });
+  assert.equal(learn!.analysis, 'started');
+  assert.equal(learn!.topic, 'Lezení');
+  assert.ok(video);
 });
 
 test('pozdější import historie stejné zhlédnutí nezdvojí', async () => {

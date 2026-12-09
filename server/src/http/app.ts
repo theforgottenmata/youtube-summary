@@ -360,6 +360,8 @@ export function createApp(options: AppOptions): Server {
       const result = await options.live.report(userId, await readJson(req));
       return send(res, 200, {
         analysis: result.analysis,
+        reason: result.reason ?? null,
+        topic: result.topic ?? null,
         eventCreated: result.eventCreated,
         autoRunsLast24h: result.autoRunsLast24h,
         dailyLimit: result.dailyLimit,
@@ -369,8 +371,23 @@ export function createApp(options: AppOptions): Server {
     }
 
     if (method === 'POST' && path === '/api/live/progress') {
-      if (!options.feed) return send(res, 200, { saved: false });
-      return send(res, 200, await options.feed.progress(userId, await readJson(req)));
+      const body = await readJson(req);
+      const saved = options.feed ? (await options.feed.progress(userId, body)).saved : false;
+      const live = options.live ? await options.live.progress(userId, body) : null;
+      return send(res, 200, {
+        saved,
+        ...(live
+          ? {
+              analysis: live.analysis,
+              reason: live.reason ?? null,
+              topic: live.topic ?? null,
+              autoRunsLast24h: live.autoRunsLast24h,
+              dailyLimit: live.dailyLimit,
+              videoId: live.video.id,
+              run: live.run ? runDto(live.run) : null,
+            }
+          : {}),
+      });
     }
 
     if (path.startsWith('/api/feed')) {

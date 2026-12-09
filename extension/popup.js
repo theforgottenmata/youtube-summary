@@ -5,6 +5,8 @@ const LABEL = {
   in_progress: ['Analyzuje se…', 'muted'],
   started: ['Analyzuje se…', 'muted'],
   failed: ['Analýza selhala', 'bad'],
+  waiting: ['Uloženo · analýza po zhlédnutí poloviny (nebo 10 min)', 'muted'],
+  skipped: ['Uloženo bez analýzy (zábava, Shorts nebo moc dlouhé) · ručně jde vždy', 'muted'],
   limit_reached: ['Denní limit vyčerpaný – uloženo bez analýzy', 'warn'],
   disabled: ['Automatická analýza je vypnutá', 'warn'],
   not_configured: ['Server nemá GEMINI_API_KEY', 'warn'],

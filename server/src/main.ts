@@ -21,6 +21,7 @@ import { VideoDetailsFetcher } from './discover/video-details.ts';
 import { NotesService } from './notes/notes-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
+import { AutoAnalysisPolicy } from './live/auto-policy.ts';
 import { OverviewService } from './overview/overview-service.ts';
 import { FeedRepository } from './feed/feed-repository.ts';
 import { FeedService } from './feed/feed-service.ts';
@@ -95,6 +96,9 @@ const service = new ImportService({
   log: (message, details) => console.log(`[import] ${message}`, details ? JSON.stringify(details) : ''),
 });
 
+const overviewRepository = new OverviewRepository(db);
+// Automatická analýza jen u videí z témat, která jsou pro uživatele učení (šetří kredity).
+const autoPolicy = new AutoAnalysisPolicy({ overview: overviewRepository, embedder, maxMinutes: config.autoAnalyzeMaxMinutes });
 const sync =
   config.googleClientId && config.googleClientSecret
     ? new GoogleSyncService({
@@ -108,6 +112,7 @@ const sync =
         portability: new PortabilityClient(),
         cipher: await TokenCipher.load({ envKey: config.tokenEncryptionKey, keyFile: config.tokenKeyFile }),
         dailyLimit: config.autoAnalyzeDailyLimit,
+        policy: autoPolicy,
         onHistoryImported: () => indexer?.schedule(),
         log: (message, details) => console.log(`[google] ${message}`, details ? JSON.stringify(details) : ''),
       })
@@ -130,7 +135,6 @@ const discover = new DiscoverService({
   log: (message, details) => console.log(`[objevuj] ${message}`, details ? JSON.stringify(details) : ''),
 });
 
-const overviewRepository = new OverviewRepository(db);
 overview = new OverviewService({
   overview: overviewRepository,
   embeddingModel: embedder?.model ?? null,
@@ -170,7 +174,7 @@ const server = createApp({
   repository,
   sync,
   search,
-  live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit }),
+  live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit, policy: autoPolicy }),
   userId: config.userId,
   model: analyzer?.model ?? null,
   staticDir: config.staticDir,

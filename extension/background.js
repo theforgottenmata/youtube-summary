@@ -9,6 +9,8 @@ const BADGE = {
   in_progress: { text: '…', color: '#6b7280', title: 'Analyzuje se' },
   succeeded: { text: '✓', color: '#2e9d5b', title: 'Analýza hotová' },
   failed: { text: '!', color: '#c2410c', title: 'Analýza selhala' },
+  waiting: { text: '', color: '#6b7280', title: 'Uloženo; analýza po zhlédnutí poloviny' },
+  skipped: { text: '', color: '#6b7280', title: 'Uloženo bez automatické analýzy' },
   limit_reached: { text: 'max', color: '#a16207', title: 'Denní limit analýz je vyčerpaný' },
   offline: { text: 'off', color: '#c2410c', title: 'Server Knowledge Engine neběží' },
 };
@@ -91,21 +93,44 @@ async function poll(serverUrl, entry, tabId) {
   }
 }
 
-/** Průběh sledování: jen uložit, bez odznaku (server nemusí běžet). */
-async function progress(payload) {
+/**
+ * Průběh sledování: uloží se a server podle něj spustí analýzu (až po zhlédnutí poloviny,
+ * jen u témat učení). Když se analýza spustí, ukáže se odznak a čeká se na výsledek.
+ */
+async function progress(payload, tabId) {
   const { serverUrl } = await loadSettings();
+  let body;
   try {
-    await fetch(`${serverUrl}/api/live/progress`, {
+    const res = await fetch(`${serverUrl}/api/live/progress`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (!res.ok) return;
+    body = await res.json();
   } catch {
-    // Server neběží: průběh se prostě nezapočítá.
+    return; // Server neběží: průběh se prostě nezapočítá.
   }
+  if (!body?.analysis || !body.videoId) return;
+  const { recent = [] } = await chrome.storage.local.get('recent');
+  const previous = recent.find((e) => e.videoId === body.videoId) ?? {};
+  const state = statusOf(body.run) ?? body.analysis;
+  if (previous.state === state) return;
+  const entry = {
+    ...previous,
+    youtubeId: previous.youtubeId ?? payload.url.slice(-11),
+    videoId: body.videoId,
+    analysis: body.analysis,
+    state,
+    limit: `${body.autoRunsLast24h}/${body.dailyLimit}`,
+    at: Date.now(),
+  };
+  await remember(entry);
+  await setBadge(tabId, state);
+  if (state === 'in_progress') await poll(serverUrl, entry, tabId);
 }
 
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'watch' && message.payload?.url) void report(message.payload, sender.tab?.id);
-  if (message?.type === 'progress' && message.payload?.url) void progress(message.payload);
+  if (message?.type === 'progress' && message.payload?.url) void progress(message.payload, sender.tab?.id);
 });
