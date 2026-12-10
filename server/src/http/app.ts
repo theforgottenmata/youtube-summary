@@ -21,6 +21,7 @@ import { AskError, type AskService } from '../ask/ask-service.ts';
 import { OverviewError, type OverviewService } from '../overview/overview-service.ts';
 import { LearnError, type LearnService } from '../learn/learn-service.ts';
 import type { TakeawayService } from '../takeaways/takeaway-service.ts';
+import { PreviewError, type PreviewService } from '../takeaways/preview-service.ts';
 import { FeedError, type FeedService } from '../feed/feed-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
@@ -47,6 +48,8 @@ export interface AppOptions {
   learn?: LearnService | null;
   /** Levný přínos z popisu u zhlédnutých videí. */
   takeaways?: TakeawayService | null;
+  /** Náhled před puštěním (z řeči videa, na kliknutí). */
+  previews?: PreviewService | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
   userId: string;
   model: string | null;
@@ -677,6 +680,17 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if ((match = path.match(/^\/api\/previews\/([A-Za-z0-9_-]{11})$/))) {
+      const previews = options.previews;
+      if (!previews) throw new HttpError(503, 'PREVIEW_NOT_CONFIGURED', 'Náhled není na serveru zapnutý.');
+      if (method === 'GET') return send(res, 200, await previews.get(userId, match[1]!));
+      if (method === 'POST') {
+        const body = (await readJson(req)) as { confirm?: unknown } | null;
+        await previews.create(userId, match[1]!, body?.confirm === true);
+        return send(res, 200, await previews.get(userId, match[1]!));
+      }
+    }
+
     if (path === '/api/goals' || path.startsWith('/api/goals/')) {
       const feed = options.feed;
       if (!feed) throw new HttpError(503, 'FEED_NOT_CONFIGURED', 'Cíle potřebují feed (embeddingy).');
@@ -805,7 +819,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError || error instanceof FeedError || error instanceof LearnError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError || error instanceof FeedError || error instanceof LearnError || error instanceof PreviewError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

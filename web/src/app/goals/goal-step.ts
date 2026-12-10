@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { ApiService, errorMessage } from '../core/api.service';
 import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { ago, hideImage, views } from '../core/format';
 import type { Goal, GoalsState, GoalWeight } from '../core/api.types';
 
@@ -12,7 +13,7 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
  */
 @Component({
   selector: 'app-goal-step',
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (goal().step; as v) {
@@ -35,7 +36,8 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
             <p class="why small"><span class="why-label">Proč:</span> {{ v.why.join(' · ') }}</p>
           }
           <div class="buttons">
-            <a class="btn btn-primary" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="act('started')">Pustit</a>
+            <a class="btn btn-primary" [routerLink]="['/preview', v.youtubeId]" [queryParams]="{ goal: goal().id }">Nejdřív si přečíst</a>
+            <a class="btn" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="act('started')">Rovnou pustit</a>
             <button type="button" class="btn" (click)="act('skipped')" [disabled]="busy()">Jiné video</button>
             <button type="button" class="link small" (click)="act('snoozed')" [disabled]="busy()">Dnes ne</button>
           </div>

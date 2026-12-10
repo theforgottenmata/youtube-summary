@@ -5,6 +5,7 @@ export const routes: Routes = [
   { path: 'videos/:id', loadComponent: () => import('./video/video-page').then((m) => m.VideoPage), title: 'Video' },
   { path: 'search', loadComponent: () => import('./search/search-page').then((m) => m.SearchPage), title: 'Hledat' },
   { path: 'today', loadComponent: () => import('./today/today-page').then((m) => m.TodayPage), title: 'Dnes' },
+  { path: 'preview/:youtubeId', loadComponent: () => import('./goals/preview-page').then((m) => m.PreviewPage), title: 'Náhled videa' },
   { path: 'goals', loadComponent: () => import('./goals/goals-page').then((m) => m.GoalsPage), title: 'Cíle' },
   { path: 'feed', loadComponent: () => import('./feed/feed-page').then((m) => m.FeedPage), title: 'Pro tebe' },
   { path: 'overview', loadComponent: () => import('./overview/overview-page').then((m) => m.OverviewPage), title: 'Můj přehled' },
