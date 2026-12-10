@@ -543,3 +543,25 @@ export interface Intent {
   quotaUsed: number;
   createdAt: string;
 }
+
+/** 1 = zajímá mě, 2 = chci víc, 3 = priorita. */
+export type GoalWeight = 1 | 2 | 3;
+
+export interface Goal {
+  id: string;
+  label: string;
+  weight: GoalWeight;
+  /** Přidaný tlačítkem u videa. */
+  fromVideo: boolean;
+  /** „Dnes ne“ – k cíli dnes žádný krok. */
+  snoozed: boolean;
+  /** Za posledních 7 dní: puštěné kroky a kolik z nich opravdu zhlédnuto. */
+  week: { started: number; watched: number };
+  /** Krátké video (3–15 min) jako nejmenší krok k cíli. */
+  step: FeedItem | null;
+}
+
+export interface GoalsState {
+  configured: { embeddings: boolean; search: boolean };
+  goals: Goal[];
+}

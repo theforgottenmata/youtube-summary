@@ -22,6 +22,8 @@ import type {
   SegmentCorrection,
   ActionItem,
   ActionStatus,
+  GoalWeight,
+  GoalsState,
   LearnState,
   NoveltyResponse,
   SimilarResponse,
@@ -149,6 +151,30 @@ export class ApiService {
 
   feedSettings(): Promise<FeedSettings> {
     return firstValueFrom(this.#http.get<FeedSettings>('/api/feed/settings'));
+  }
+
+  goals(): Promise<GoalsState> {
+    return firstValueFrom(this.#http.get<GoalsState>('/api/goals'));
+  }
+
+  addGoal(label: string, weight: GoalWeight, videoId?: string): Promise<GoalsState> {
+    return firstValueFrom(this.#http.post<GoalsState>('/api/goals', { label, weight, videoId }));
+  }
+
+  setGoalWeight(id: string, weight: GoalWeight): Promise<GoalsState> {
+    return firstValueFrom(this.#http.patch<GoalsState>(`/api/goals/${encodeURIComponent(id)}`, { weight }));
+  }
+
+  deleteGoal(id: string): Promise<GoalsState> {
+    return firstValueFrom(this.#http.delete<GoalsState>(`/api/goals/${encodeURIComponent(id)}`));
+  }
+
+  suggestGoal(videoId: string): Promise<{ label: string }> {
+    return firstValueFrom(this.#http.get<{ label: string }>(`/api/goals/suggest?videoId=${encodeURIComponent(videoId)}`));
+  }
+
+  goalStep(goalId: string, youtubeId: string, action: 'started' | 'skipped' | 'snoozed'): Promise<GoalsState> {
+    return firstValueFrom(this.#http.post<GoalsState>(`/api/goals/${encodeURIComponent(goalId)}/step`, { youtubeId, action }));
   }
 
   addLearningGoal(label: string): Promise<FeedSettings> {

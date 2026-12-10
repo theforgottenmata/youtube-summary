@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
+import { GoalButton } from '../goals/goal-button';
 import { formatDuration, formatNumber, formatTime, hideImage } from '../core/format';
 import type { NoveltyResponse, Segment, SegmentCorrection, SegmentNoveltyKind, SimilarVideo, VideoDetail } from '../core/api.types';
 
@@ -19,7 +20,7 @@ interface Draft {
 
 @Component({
   selector: 'app-video-page',
-  imports: [DatePipe, FormsModule, RouterLink, StatusBadge],
+  imports: [DatePipe, FormsModule, RouterLink, StatusBadge, GoalButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a routerLink="/" class="back small">← Knihovna</a>
@@ -43,6 +44,7 @@ interface Draft {
             } ·
             <a [href]="d.video.url" target="_blank" rel="noopener noreferrer">Otevřít na YouTube</a>
           </p>
+          <app-goal-button class="goal-btn" [videoId]="d.video.id" />
         </div>
       </header>
 
@@ -261,6 +263,7 @@ interface Draft {
     .head { display: flex; gap: 1rem; align-items: flex-start; margin-bottom: 1.25rem; }
     .head .thumb { width: 160px; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; flex: none; }
     .head p { margin: 0; }
+    .goal-btn { margin-top: 0.625rem; }
     .channel { color: inherit; }
     .run { border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; }
     .run.pending { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }

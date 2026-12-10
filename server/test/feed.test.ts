@@ -13,7 +13,7 @@ import { OverviewRepository } from '../src/overview/overview-repository.ts';
 import { OverviewService } from '../src/overview/overview-service.ts';
 import { channelKeyFromUrl, FeedRepository } from '../src/feed/feed-repository.ts';
 import { FeedService } from '../src/feed/feed-service.ts';
-import { diversify, relevance, scoreItem, withLearningShare } from '../src/feed/scoring.ts';
+import { diversify, goalMatch, relevance, scoreItem, withLearningShare } from '../src/feed/scoring.ts';
 import { ImportService } from '../src/import/import-service.ts';
 import { createApp } from '../src/http/app.ts';
 import { ConceptEmbedder, StubAnalyzer } from './helpers.ts';
@@ -192,6 +192,11 @@ describe('pomocné funkce', () => {
     assert.equal(channelKeyFromUrl(`https://www.youtube.com/channel/${CLIMB_CH}`), CLIMB_CH);
     assert.equal(channelKeyFromUrl('https://www.youtube.com/@pekar'), '@pekar');
     assert.equal(channelKeyFromUrl('https://example.com/x'), null);
+  });
+  test('shoda s cílem (název jako dotaz): pod 0,64 nic, od 0,74 plná', () => {
+    assert.equal(goalMatch(0.6), 0);
+    assert.ok(Math.abs(goalMatch(0.69) - 0.5) < 1e-9);
+    assert.equal(goalMatch(0.8), 1);
   });
   test('relevance a pestrost', () => {
     assert.equal(relevance(0.5), 0);
@@ -461,5 +466,62 @@ describe('feed', () => {
     } finally {
       await new Promise((r) => app.close(r));
     }
+  });
+});
+
+describe('cíle: váha, přidání z videa a krok k cíli', () => {
+  test('krátké video k cíli, „pustit“ / „jiné“ / „dnes ne“, pokrok za týden, váha', async () => {
+    const queries = { topics: [{ index: 0, queries: ['filming for beginners'] }] };
+    const { feed } = await setup([modelResponse(queries)]);
+    const added = await feed.addGoal(USER, 'natáčení videí', { weight: 3 });
+    assert.deepEqual(added.goals.map((g) => [g.label, g.weight]), [['natáčení videí', 3]]);
+    await feed.refresh(USER);
+
+    const state = await feed.goals(USER);
+    const goal = state.goals[0]!;
+    assert.equal(goal.step?.youtubeId, 'FILMING0001', 'krátké (11 min) video k cíli; 48min se nenabízí');
+    assert.deepEqual(goal.week, { started: 0, watched: 0 });
+
+    const afterStart = await feed.stepAction(USER, goal.id, { youtubeId: 'FILMING0001', action: 'started' });
+    assert.equal(afterStart.goals[0]!.step?.youtubeId, 'FILMING0003', 'puštěné video se znovu nenabízí, přijde další krátké');
+    assert.deepEqual(afterStart.goals[0]!.week, { started: 1, watched: 0 });
+    const afterSkip = await feed.stepAction(USER, goal.id, { youtubeId: 'FILMING0003', action: 'skipped' });
+    assert.equal(afterSkip.goals[0]!.step, null, '„jiné video“: přeskočené se nenabízí, jiné krátké není');
+    assert.deepEqual(afterSkip.goals[0]!.week, { started: 1, watched: 0 }, 'přeskočení není krok');
+
+    // Rozšíření nahlásí zhlédnutí → krok se počítá jako udělaný.
+    const { rows } = await db.query<{ id: string }>(
+      `insert into videos (youtube_id, source_url, title) values ('FILMING0001', 'https://www.youtube.com/watch?v=FILMING0001', 'Jak začít natáčet') returning id`,
+    );
+    await db.query(`insert into watch_events (user_id, video_id, watched_at) values ($1, $2, now() + interval '1 minute')`, [USER, rows[0]!.id]);
+    assert.deepEqual((await feed.goals(USER)).goals[0]!.week, { started: 1, watched: 1 });
+
+    await feed.addGoal(USER, 'investování ETF', { weight: 1 });
+    const two = await feed.goals(USER);
+    assert.deepEqual(two.goals.map((g) => g.label), ['natáčení videí', 'investování ETF'], 'priorita napřed');
+    const etf = two.goals[1]!;
+    assert.ok(etf.step, 'k ETF je krátké video ve feedu');
+    const snoozed = await feed.stepAction(USER, etf.id, { youtubeId: etf.step!.youtubeId, action: 'snoozed' });
+    assert.equal(snoozed.goals[1]!.snoozed, true);
+    assert.equal(snoozed.goals[1]!.step, null, '„dnes ne“ = k cíli dnes nic');
+
+    await assert.rejects(feed.setGoalWeight(USER, etf.id, 5), /Váha cíle/);
+    const reweighted = await feed.setGoalWeight(USER, etf.id, 3);
+    assert.equal(reweighted.goals.find((g) => g.id === etf.id)!.weight, 3);
+    await assert.rejects(feed.stepAction(USER, etf.id, { youtubeId: 'x', action: 'started' }), /ID videa/);
+    await assert.rejects(feed.stepAction(USER, etf.id, { youtubeId: 'FILMING0002', action: 'hotovo' }), /Akce/);
+  });
+
+  test('z videa: model navrhne název, cíl vychází z názvu i obsahu videa', async () => {
+    const { feed } = await setup([modelResponse({ label: 'trénink síly prstů' }), modelResponse({ nonsense: 1 })]);
+    const { rows } = await db.query<{ id: string; title: string }>(`select id, title from videos where youtube_id like 'CLIMB%' limit 1`);
+    const video = rows[0]!;
+    assert.deepEqual(await feed.suggestGoal(USER, video.id), { label: 'trénink síly prstů' });
+    assert.deepEqual(await feed.suggestGoal(USER, video.id), { label: video.title }, 'nečitelný návrh → název videa');
+
+    await feed.addGoal(USER, 'trénink síly prstů', { videoId: video.id, weight: 2 });
+    const goals = await feed.goals(USER);
+    assert.equal(goals.goals[0]!.fromVideo, true);
+    await assert.rejects(feed.addGoal(USER, 'cizí video', { videoId: '00000000-0000-0000-0000-000000000000' }), /není v knihovně/);
   });
 });
