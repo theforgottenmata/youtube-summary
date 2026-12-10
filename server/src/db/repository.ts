@@ -210,6 +210,9 @@ export interface RecentWatchRow {
   takeaway: string | null;
   takeaway_done: boolean;
   takeaway_source: 'description' | 'speech' | null;
+  /** Z YouTube (detaily videa); null = zatím nestaženo nebo neuvedeno. */
+  published_at: Date | null;
+  view_count: string | number | null;
   /** Hlavní myšlenky (jen u přínosu z řeči). */
   takeaway_points: Array<{ text: string; start_s: number | null }>;
 }
@@ -1029,6 +1032,7 @@ export class Repository {
               t.id as topic_id, t.label as topic_label, t.kind as topic_kind,
               tk.text as takeaway, (tk.video_id is not null) as takeaway_done,
               tk.source as takeaway_source, coalesce(tk.points, '[]'::jsonb) as takeaway_points,
+              vd2.published_at, vd2.view_count,
               (select count(*)::int
                  from overview_topic_videos otv2
                  join videos v2 on v2.id = otv2.video_id and v2.current_analysis_run_id is not null
@@ -1037,6 +1041,7 @@ export class Repository {
          from recent r
          join videos v on v.id = r.video_id
          left join video_takeaways tk on tk.video_id = v.id
+         left join video_details vd2 on vd2.video_id = v.id
          left join lateral (
            select ot.id, ot.label, ot.kind
              from overview_topic_videos otv

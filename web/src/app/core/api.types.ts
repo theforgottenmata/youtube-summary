@@ -198,6 +198,9 @@ export interface TodayItem {
   thumbnailUrl: string;
   lastWatchedAt: string;
   watchCount: number;
+  /** Z YouTube; null = zatím nestaženo. */
+  publishedAt: string | null;
+  viewCount: number | null;
   analyzed: boolean;
   lastRunStatus: 'queued' | 'running' | 'succeeded' | 'failed' | null;
   /** Téma z Přehledu a kolik jiných analyzovaných videí v něm už máš. */

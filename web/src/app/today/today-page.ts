@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
-import { formatTime, hideImage } from '../core/format';
+import { ago, formatTime, hideImage, views } from '../core/format';
 import type { TodayItem } from '../core/api.types';
 import { LearnPanel } from './learn-panel';
 import { TodayGoal } from '../goals/today-goal';
@@ -78,7 +78,10 @@ const WINDOWS = [
             <div class="meta">
               <a [routerLink]="['/videos', item.videoId]" class="title">{{ item.title ?? item.youtubeId }}</a>
               <span class="muted small">
-                {{ item.channelName ?? 'Neznámý autor' }} · {{ item.lastWatchedAt | date: 'd. M. H:mm' }}@if (item.watchCount > 1) { ({{ item.watchCount }}×) }
+                {{ item.channelName ?? 'Neznámý autor' }}
+                @if (item.viewCount !== null) { · {{ views(item.viewCount) }} zhlédnutí }
+                @if (item.publishedAt) { · <span [title]="'Vydáno ' + (item.publishedAt | date: 'd. M. y')">vydáno {{ ago(item.publishedAt) }}</span> }
+                · <span title="Kdy jsi video viděl">viděl jsi {{ item.lastWatchedAt | date: 'd. M. H:mm' }}</span>@if (item.watchCount > 1) { ({{ item.watchCount }}×) }
               </span>
               @if (item.takeaway?.text; as t) {
                 @if (item.takeaway!.source === 'speech') {
@@ -212,6 +215,8 @@ export class TodayPage {
   protected readonly noveltyLabel = { high: 'Většina pro tebe nová', some: 'Část pro tebe nová', low: 'Většinu už znáš' } as const;
   protected readonly hideImage = hideImage;
   protected readonly time = formatTime;
+  protected readonly views = views;
+  protected readonly ago = ago;
 
   #timer: ReturnType<typeof setTimeout> | null = null;
 
