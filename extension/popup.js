@@ -10,6 +10,7 @@ const LABEL = {
   limit_reached: ['Denní limit vyčerpaný – uloženo bez analýzy', 'warn'],
   disabled: ['Uloženo – analýzu vybereš večer na stránce Dnes', 'ok'],
   not_configured: ['Server nemá GEMINI_API_KEY', 'warn'],
+  requesting: ['Spouštím analýzu…', 'muted'],
   offline: ['Server neběží', 'bad'],
 };
 
@@ -72,8 +73,64 @@ form.addEventListener('submit', async (event) => {
   void checkServer();
 });
 
-renderRecent((await chrome.storage.local.get('recent')).recent);
+/** YouTube ID z adresy aktuální záložky (watch, shorts, youtu.be); jinak null. */
+function youtubeIdOf(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname === 'youtu.be') return u.pathname.slice(1, 12) || null;
+    if (!/(^|\.)youtube\.com$/.test(u.hostname)) return null;
+    if (u.pathname === '/watch') return u.searchParams.get('v');
+    const m = u.pathname.match(/^\/(shorts|live)\/([A-Za-z0-9_-]{11})/);
+    return m ? m[2] : null;
+  } catch {
+    return null;
+  }
+}
+
+const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+const currentId = tab?.url ? youtubeIdOf(tab.url) : null;
+const currentTitle = (tab?.title ?? '').replace(/ - YouTube$/, '');
+
+/** Sekce „Toto video“: stav analýzy aktuálního videa a tlačítko. */
+function renderCurrent(recent) {
+  if (!currentId) return;
+  document.getElementById('current').hidden = false;
+  const entry = (recent ?? []).find((e) => e.youtubeId === currentId);
+  document.getElementById('current-title').textContent = entry?.title || currentTitle || currentId;
+  const state = entry?.state;
+  const [text, cls] = state ? (LABEL[state] ?? [state, 'muted']) : ['Zatím neanalyzováno', 'muted'];
+  const stateEl = document.getElementById('current-state');
+  stateEl.textContent = text;
+  stateEl.className = `small ${cls}`;
+  const button = document.getElementById('analyze');
+  const busy = state === 'in_progress' || state === 'started' || state === 'requesting';
+  button.disabled = busy || state === 'succeeded';
+  button.textContent = state === 'succeeded' ? 'Analyzováno' : busy ? 'Analyzuje se…' : state === 'failed' ? 'Zkusit znovu' : 'Analyzovat toto video';
+  const open = document.getElementById('open');
+  open.hidden = !entry?.videoId;
+  if (entry?.videoId) open.href = `${settings.serverUrl}/videos/${entry.videoId}`;
+}
+
+document.getElementById('analyze').addEventListener('click', () => {
+  if (!currentId) return;
+  // Analýzu pošle background: běží dál, i když se okno zavře.
+  void chrome.runtime.sendMessage({
+    type: 'analyze',
+    payload: { url: `https://www.youtube.com/watch?v=${currentId}`, youtubeId: currentId, title: currentTitle },
+    tabId: tab?.id,
+  });
+  const button = document.getElementById('analyze');
+  button.disabled = true;
+  button.textContent = 'Spouštím…';
+});
+
+const initial = (await chrome.storage.local.get('recent')).recent;
+renderRecent(initial);
+renderCurrent(initial);
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.recent) renderRecent(changes.recent.newValue);
+  if (area === 'local' && changes.recent) {
+    renderRecent(changes.recent.newValue);
+    renderCurrent(changes.recent.newValue);
+  }
 });
 void checkServer();
