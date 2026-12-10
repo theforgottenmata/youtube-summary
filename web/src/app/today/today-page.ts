@@ -5,6 +5,7 @@ import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
 import { hideImage } from '../core/format';
 import type { TodayItem } from '../core/api.types';
+import { LearnPanel } from './learn-panel';
 
 const POLL_MS = 4000;
 const WINDOWS = [
@@ -19,15 +20,18 @@ const WINDOWS = [
  */
 @Component({
   selector: 'app-today-page',
-  imports: [DatePipe, RouterLink, StatusBadge],
+  imports: [DatePipe, RouterLink, StatusBadge, LearnPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <span class="eyebrow">Večerní výběr</span>
-    <h1>Co sis dnes pustil</h1>
-    <p class="muted lead">
-      Zaškrtni videa, ze kterých si chceš něco odnést. Analýza je projde celá, snímek po vteřině, a poznatky přidá do zápisků a znalostních karet.
-    </p>
+    <span class="eyebrow">Tvůj den s YouTube</span>
+    <h1>Dnes</h1>
 
+    <app-learn-panel />
+
+    <h2 class="pick-title">Co sis pustil</h2>
+    <p class="muted lead small">
+      Zaškrtni videa, ze kterých si chceš něco odnést. Analýza je projde celá, snímek po vteřině, a poznatky přidá do zápisků, otázek a znalostních karet.
+    </p>
     <div class="toolbar">
       <div class="filters" role="group" aria-label="Období">
         @for (w of windows; track w.hours) {
@@ -108,7 +112,8 @@ const WINDOWS = [
     }
   `,
   styles: `
-    .lead { max-width: 60ch; }
+    .lead { max-width: 60ch; margin: 0; }
+    .pick-title { font-size: 1.125rem; margin: 1.75rem 0 0.25rem; }
     .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 1.25rem 0 0.75rem; flex-wrap: wrap; }
     .filters { display: flex; gap: 0.375rem; }
     .chip {

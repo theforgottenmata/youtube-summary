@@ -483,6 +483,22 @@ export class OverviewRepository {
     return rows;
   }
 
+  /** Co uživatel z bodů „Vyzkoušej“ v tématu opravdu zkusil a jak to dopadlo (pro kartu). */
+  async topicExperiences(userId: string, topicId: string, limit = 12): Promise<Array<{ action: string; outcome: string; title: string | null }>> {
+    const { rows } = await this.#db.query<{ action: string; outcome: string; title: string | null }>(
+      `select n.actions -> a.position ->> 'text' as action, a.outcome, v.title
+         from action_items a
+         join video_notes n on n.id = a.note_id
+         join videos v on v.id = n.video_id and v.current_analysis_run_id = n.analysis_run_id
+         join overview_topic_videos tv on tv.video_id = v.id and tv.topic_id = $2
+        where a.user_id = $1 and a.status = 'done' and a.outcome is not null
+        order by a.resolved_at desc
+        limit $3`,
+      [userId, topicId, limit],
+    );
+    return rows;
+  }
+
   /** Zhlédnutá, ale neanalyzovaná videa tématu: nejdřív ta, ke kterým se uživatel vracel, a nejtypičtější. */
   async topicCandidates(userId: string, topicId: string, limit: number): Promise<TopicCandidate[]> {
     const { rows } = await this.#db.query<TopicCandidate>(

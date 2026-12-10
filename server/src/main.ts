@@ -19,6 +19,8 @@ import { GeminiTopicLabeler } from './discover/labeler.ts';
 import { YouTubeClient } from './discover/youtube.ts';
 import { VideoDetailsFetcher } from './discover/video-details.ts';
 import { NotesService } from './notes/notes-service.ts';
+import { LearnRepository } from './learn/learn-repository.ts';
+import { LearnService } from './learn/learn-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
 import { AutoAnalysisPolicy } from './live/auto-policy.ts';
@@ -82,6 +84,13 @@ const notes = analyzer instanceof GeminiClient
     })
   : null;
 
+// Otázky na opakování ze zápisků (levné textové volání jednou na zápisek; bez modelu z pojmů).
+const learn = new LearnService({
+  learn: new LearnRepository(db),
+  client: analyzer instanceof GeminiClient ? analyzer : null,
+  log: (message, details) => console.log(`[opakování] ${message}`, details ? JSON.stringify(details) : ''),
+});
+
 let overview: OverviewService | null = null;
 const service = new ImportService({
   onSegmentsChanged: () => {
@@ -89,6 +98,7 @@ const service = new ImportService({
     notes?.schedule();
     // Nový zápisek → karta tématu (po doplnění embeddingu názvu a zápisku).
     void Promise.all([indexer?.whenIdle(), notes?.whenIdle()]).then(() => overview?.scheduleCards(config.userId));
+    void (notes?.whenIdle() ?? Promise.resolve()).then(() => learn.schedule());
   },
   repository,
   analyzer,
@@ -174,6 +184,7 @@ const server = createApp({
   repository,
   sync,
   search,
+  learn,
   live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit, policy: autoPolicy }),
   userId: config.userId,
   model: analyzer?.model ?? null,
@@ -183,6 +194,7 @@ const server = createApp({
 // Embeddingy: doplnit stávající analýzy po startu a pak pravidelně (po chybě další pokus).
 let indexTimer: NodeJS.Timeout | null = null;
 notes?.schedule(); // zápisky ke starším analýzám
+void (notes?.whenIdle() ?? Promise.resolve()).then(() => learn.schedule()); // otázky k zápiskům bez nich
 if (indexer) {
   indexer.schedule();
   // Po doplnění embeddingů jednou denně obnovit profil zájmů a doporučení.

@@ -213,6 +213,36 @@ export interface TodayResponse {
   items: TodayItem[];
 }
 
+export interface RecallCard {
+  id: string;
+  question: string;
+  answer: string;
+  box: number;
+  reviews: number;
+  video: { id: string; title: string | null; youtubeId: string };
+  url: string | null;
+  startS: number | null;
+}
+
+export type ActionStatus = 'open' | 'planned' | 'done' | 'skipped';
+
+export interface ActionItem {
+  id: string;
+  status: ActionStatus;
+  text: string;
+  plannedAt: string | null;
+  resolvedAt: string | null;
+  outcome: string | null;
+  video: { id: string; title: string | null; youtubeId: string };
+  url: string | null;
+  startS: number | null;
+}
+
+export interface LearnState {
+  recall: { cards: RecallCard[]; due: number; reviewedThisSession: number; sessionLimit: number };
+  actions: { followUps: ActionItem[]; planned: ActionItem[]; offers: ActionItem[] };
+}
+
 export interface ApiConfig {
   analyzerConfigured: boolean;
   model: string | null;

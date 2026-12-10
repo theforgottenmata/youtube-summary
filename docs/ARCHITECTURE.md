@@ -166,6 +166,12 @@ Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá
 **[fakt, 10. 12. 2026]** Embedding celého segmentu (název videa + téma + poznatek + obraz) se pro novost nehodí: na skutečné knihovně (20 videí) měly i nesouvisející segmenty podobnost ≥ 0,69 a obecná „Shrnutí a závěr“ se párovala mezi sebou. Jen poznatek: stejné tvrzení jinými slovy 0,90–0,93 (4 ručně psané páry), stejné téma s jinými fakty 0,73–0,81, jiné téma 0,60–0,73.
 **[otevřené]** Práh „už znáš“ není ověřený na skutečném opakování (v knihovně zatím žádné není).
 
+### 7c. Učební smyčka (opakování a vyzkoušej)
+
+- Otázky jsou sdílené k zápisku (`recall_question_sets`, `recall_questions`, jako segmenty), stav opakování je osobní (`recall_cards`: Leitnerovy přihrádky 1/3/7/16/35 dní, chybná odpověď → přihrádka 0, po poslední vyřazeno; první opakování 12 h po zápisku; max. 5 za 12 h). `LearnService.generateMissing` běží na pozadí po startu, po novém zápisku a při `GET /api/learn`; jedno textové volání na zápisek se schématem `{questions}`, nečitelný výstup nebo chybějící model → záloha z pojmů; prázdný výsledek se uloží, aby se video znovu neposílalo.
+- `action_items` (osobní): body `actions` ze zápisku podle pozice, stavy open → planned → done/skipped; návrat 7 dní po „zkusím“. Výsledky (`done` s textem) dostane znalostní karta tématu jako „co uživatel vyzkoušel“ a jsou součástí otisku karty (bez nich se otisk nemění, karty se nepřepočítají).
+- **[fakt, 10. 12. 2026]** 6 skutečných zápisků: otázky na principy a „proč“, ceny a názvy vynechané, cover písně 0 otázek; 2–3 tis. tokenů na zápisek.
+
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
 - Server bez přihlášení naslouchá jen na `127.0.0.1`.

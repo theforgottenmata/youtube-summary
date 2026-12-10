@@ -94,6 +94,12 @@ V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, 
 
 Stránka **Dnes** ukáže videa zhlédnutá za posledních 24 h (nebo 3 dny / týden), nejnovější první, bez hudby (YouTube Music, kategorie Music a podle názvu koncerty, covery a remixy; kolik se vynechalo, stránka uvede). U každého je téma z Přehledu a kolik rozborů k němu už máš, u analyzovaných souhrn, kolik z videa bylo pro tebe nové. Zaškrtneš videa, ze kterých si chceš něco odnést, a **Analyzovat do hloubky** je pošle do plné analýzy (snímek po vteřině). Videa sem přidává rozšíření prohlížeče (v1 jen počítač).
 
+## Připomeň si a vyzkoušej
+
+Nahoře na stránce **Dnes** je učební smyčka nad zápisky:
+- **Připomeň si:** z každého zápisku model jednou sestaví 0–4 otázky na principy a postupy (ne na ceny, názvy písní a podobné drobnosti; hudba žádné otázky nedostane). Otázka se poprvé ukáže druhý den, nejdřív si odpověď vybavíš, pak ji odkryješ s odkazem na místo ve videu. „Věděl jsem“ ji posune na později (1, 3, 7, 16, 35 dní), „Nevěděl jsem“ vrátí na zítřek; nejvýš 5 otázek za posezení. Stojí to jedno textové volání na video (~2–3 tis. tokenů); bez `GEMINI_API_KEY` se otázky vezmou z pojmů zápisku.
+- **Vyzkoušej:** body „Vyzkoušej“ ze zápisků posledních dvou týdnů (nejvýš 2 z jednoho videa). „Zkusím“ si je uloží a po týdnu se aplikace zeptá **Zkusil jsi to?** Co napíšeš, jak to dopadlo, se při dalším sestavení znalostní karty tématu propíše k jejím akcím.
+
 ## Co je pro tebe nové
 
 Detail analyzovaného videa ukazuje u každého segmentu, jestli je pro tebe **nový**, **rozšiřuje** téma, které znáš, nebo ho **už znáš**, a odkud (odkaz na místo v dřív viděném videu). Nad segmenty je souhrn („Většina je pro tebe nová“ / „Část je nová“ / „Většinu už znáš“). Porovnává se jen s videi, která jsi viděl dřív, takže starší video „nezestárne“. Podklad jsou embeddingy samotných poznatků (bez názvu videa a popisu obrazu); počítají se samy spolu s ostatními embeddingy.
