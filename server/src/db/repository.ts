@@ -179,6 +179,54 @@ export interface EmbeddingCandidate {
   content_hash: string;
 }
 
+export type SegmentEmbeddingKind = 'segment' | 'insight';
+const EMBEDDING_TABLE: Record<SegmentEmbeddingKind, string> = {
+  segment: 'segment_embeddings',
+  insight: 'segment_insight_embeddings',
+};
+
+/**
+ * Hudba podle názvu (Postgres regex, bez ohledu na velikost písmen): koncerty, covery, remixy,
+ * hosté (feat./ft.) a záznamy z O2 areny. „ft“ jen s tečkou, aby nechytal stopy („50 ft wall“).
+ */
+export const MUSIC_TITLE_PATTERN = String.raw`\m(cover|covers|koncert|koncertu|concert|remix|feat)\M|\mft\.|\mo2 ar[eé]n`;
+
+export interface RecentWatchRow {
+  video_id: string;
+  youtube_id: string;
+  title: string | null;
+  channel_name: string | null;
+  thumbnail_url: string | null;
+  last_watched_at: Date;
+  watch_count: number;
+  analyzed: boolean;
+  last_run_status: RunStatus | null;
+  topic_id: string | null;
+  topic_label: string | null;
+  topic_kind: 'learn' | 'fun' | null;
+  /** Jiná analyzovaná videa ve stejném tématu Přehledu. */
+  analyzed_in_topic: number | null;
+  /** Přínos z popisu; null = zatím není, nebo popis nic neříká (viz `takeaway_done`). */
+  takeaway: string | null;
+  takeaway_done: boolean;
+  takeaway_source: 'description' | 'speech' | null;
+  /** Hlavní myšlenky (jen u přínosu z řeči). */
+  takeaway_points: Array<{ text: string; start_s: number | null }>;
+}
+
+export interface SegmentNoveltyRow {
+  segment_id: string;
+  start_s: number;
+  topic: string;
+  /** Kosinová podobnost k nejbližšímu dřívějšímu segmentu; null = nic dřívějšího. */
+  similarity: number | null;
+  nearest_video_id: string | null;
+  nearest_youtube_id: string | null;
+  nearest_title: string | null;
+  nearest_start_s: number | null;
+  nearest_topic: string | null;
+}
+
 export interface SimilarVideoRow {
   video_id: string;
   youtube_id: string;
@@ -837,17 +885,23 @@ export class Repository {
    * Platné segmenty (aktuální analýza videa), které embedding nemají, nebo ho mají z jiného
    * modelu či z jiného textu (oprava segmentu, doplněný název videa).
    */
-  async listSegmentsNeedingEmbedding(model: string, limit: number): Promise<EmbeddingCandidate[]> {
+  /**
+   * `segment`: celý segment pro hledání (název videa, téma, poznatek, obraz).
+   * `insight`: jen poznatek pro detekci novosti.
+   */
+  async listSegmentsNeedingEmbedding(model: string, limit: number, kind: SegmentEmbeddingKind = 'segment'): Promise<EmbeddingCandidate[]> {
+    const content = kind === 'insight'
+      ? `se.insight`
+      : `concat_ws(E'\\n', 'Video: ' || v.title, 'Téma: ' || se.topic, se.insight, 'Obraz: ' || se.visual_evidence)`;
     const { rows } = await this.db.query<EmbeddingCandidate>(
       `with docs as (
-         select se.id as segment_id,
-                concat_ws(E'\n', 'Video: ' || v.title, 'Téma: ' || se.topic, se.insight, 'Obraz: ' || se.visual_evidence) as content
+         select se.id as segment_id, ${content} as content
            from segments_effective se
            join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
        )
        select d.segment_id, d.content, md5(d.content) as content_hash
          from docs d
-         left join segment_embeddings e on e.segment_id = d.segment_id
+         left join ${EMBEDDING_TABLE[kind]} e on e.segment_id = d.segment_id
         where e.segment_id is null or e.model <> $1 or e.content_hash <> md5(d.content)
         limit $2`,
       [model, limit],
@@ -855,10 +909,14 @@ export class Repository {
     return rows;
   }
 
-  async saveEmbeddings(model: string, items: Array<{ segmentId: string; contentHash: string; embedding: number[] }>): Promise<void> {
+  async saveEmbeddings(
+    model: string,
+    items: Array<{ segmentId: string; contentHash: string; embedding: number[] }>,
+    kind: SegmentEmbeddingKind = 'segment',
+  ): Promise<void> {
     if (items.length === 0) return;
     await this.db.query(
-      `insert into segment_embeddings (segment_id, model, content_hash, embedding)
+      `insert into ${EMBEDDING_TABLE[kind]} (segment_id, model, content_hash, embedding)
        select x.segment_id, $1, x.content_hash, x.embedding::vector
          from jsonb_to_recordset($2::jsonb) as x(segment_id uuid, content_hash text, embedding text)
        on conflict (segment_id) do update set
@@ -935,6 +993,103 @@ export class Repository {
         order by b.similarity desc
         limit $4`,
       [userId, videoId, model, limit],
+    );
+    return rows;
+  }
+
+  /**
+   * Videa zhlédnutá za posledních `hours` hodin, nejnovější první, s tématem z aktuálního
+   * Přehledu a počtem jiných analyzovaných videí v tom tématu (kolik k tomu už máš).
+   * Bez hudby: YouTube Music, kategorie Music (10) a názvy koncertů, coverů a remixů
+   * (ty mívají kategorii „Lidé a blogy“). Kolik hudby se vynechalo, vrací `musicSkipped`.
+   */
+  async recentWatches(userId: string, hours: number): Promise<{ rows: RecentWatchRow[]; musicSkipped: number }> {
+    const { rows } = await this.db.query<RecentWatchRow>(
+      `with profile as (
+         select id from overview_profiles where user_id = $1 order by created_at desc limit 1
+       ),
+       watched as (
+         select we.video_id, max(we.watched_at) as last_watched_at, count(*)::int as watch_count,
+                bool_or(coalesce(we.product, 'YouTube') = 'YouTube Music') as via_music_app
+           from watch_events we
+          where we.user_id = $1 and we.watched_at >= now() - make_interval(hours => $2)
+          group by we.video_id
+       ),
+       classified as (
+         select w.*, (w.via_music_app or coalesce(vd.category_id = '10', false) or coalesce(v.title, '') ~* $3) as is_music
+           from watched w
+           join videos v on v.id = w.video_id
+           left join video_details vd on vd.video_id = w.video_id
+       ),
+       recent as (select * from classified where not is_music)
+       select v.id as video_id, v.youtube_id, v.title, v.channel_name, v.thumbnail_url,
+              r.last_watched_at, r.watch_count,
+              (v.current_analysis_run_id is not null) as analyzed,
+              (select ar.status from analysis_runs ar where ar.video_id = v.id order by ar.created_at desc limit 1) as last_run_status,
+              t.id as topic_id, t.label as topic_label, t.kind as topic_kind,
+              tk.text as takeaway, (tk.video_id is not null) as takeaway_done,
+              tk.source as takeaway_source, coalesce(tk.points, '[]'::jsonb) as takeaway_points,
+              (select count(*)::int
+                 from overview_topic_videos otv2
+                 join videos v2 on v2.id = otv2.video_id and v2.current_analysis_run_id is not null
+                 join library_items li2 on li2.video_id = v2.id and li2.user_id = $1
+                where otv2.topic_id = t.id and v2.id <> v.id) as analyzed_in_topic
+         from recent r
+         join videos v on v.id = r.video_id
+         left join video_takeaways tk on tk.video_id = v.id
+         left join lateral (
+           select ot.id, ot.label, ot.kind
+             from overview_topic_videos otv
+             join overview_topics ot on ot.id = otv.topic_id and ot.profile_id = (select id from profile)
+            where otv.video_id = v.id
+            order by otv.similarity desc
+            limit 1
+         ) t on true
+        order by r.last_watched_at desc`,
+      [userId, hours, MUSIC_TITLE_PATTERN],
+    );
+    const skipped = await this.db.query<{ n: number }>(
+      `select count(distinct we.video_id)::int as n
+         from watch_events we
+         join videos v on v.id = we.video_id
+         left join video_details vd on vd.video_id = we.video_id
+        where we.user_id = $1 and we.watched_at >= now() - make_interval(hours => $2)
+          and (coalesce(we.product, 'YouTube') = 'YouTube Music' or vd.category_id = '10' or coalesce(v.title, '') ~* $3)`,
+      [userId, hours, MUSIC_TITLE_PATTERN],
+    );
+    return { rows, musicSkipped: skipped.rows[0]?.n ?? 0 };
+  }
+
+  /**
+   * Ke každému segmentu aktuální analýzy videa nejbližší segment z videí, která uživatel
+   * měl v knihovně dřív (podle `library_items.added_at`). Bez dřívějšího videa je `nearest_*` null.
+   * Porovnávají se embeddingy samotných poznatků (`segment_insight_embeddings`).
+   */
+  async segmentNovelty(userId: string, videoId: string, model: string): Promise<SegmentNoveltyRow[]> {
+    const { rows } = await this.db.query<SegmentNoveltyRow>(
+      `with me as (
+         select li.added_at from library_items li where li.user_id = $1 and li.video_id = $2
+       )
+       select se.id as segment_id, se.start_s, se.topic,
+              n.similarity, n.video_id as nearest_video_id, n.youtube_id as nearest_youtube_id,
+              n.title as nearest_title, n.start_s as nearest_start_s, n.topic as nearest_topic
+         from segments_effective se
+         join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
+         join segment_insight_embeddings e on e.segment_id = se.id and e.model = $3
+         left join lateral (
+           select o.video_id, ov.youtube_id, ov.title, o.start_s, o.topic,
+                  1 - (oe.embedding <=> e.embedding) as similarity
+             from segment_insight_embeddings oe
+             join segments_effective o on o.id = oe.segment_id
+             join videos ov on ov.id = o.video_id and ov.current_analysis_run_id = o.analysis_run_id
+             join library_items oli on oli.video_id = ov.id and oli.user_id = $1
+            where oe.model = $3 and o.video_id <> $2 and oli.added_at < (select added_at from me)
+            order by oe.embedding <=> e.embedding
+            limit 1
+         ) n on true
+        where se.video_id = $2 and exists (select 1 from me)
+        order by se.start_s`,
+      [userId, videoId, model],
     );
     return rows;
   }

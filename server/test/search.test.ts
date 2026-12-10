@@ -7,6 +7,7 @@ import { GeminiEmbedder } from '../src/gemini/embeddings.ts';
 import { ImportService } from '../src/import/import-service.ts';
 import { EmbeddingIndexer } from '../src/search/embedding-indexer.ts';
 import { SearchService } from '../src/search/search-service.ts';
+import { classifySegment, summarizeNovelty } from '../src/search/novelty.ts';
 import { ConceptEmbedder, fixture, StubAnalyzer } from './helpers.ts';
 
 const USER = 'local';
@@ -108,6 +109,40 @@ describe('hledání podle významu', () => {
     assert.equal(similar[0]!.youtube_id, 'CLIMBING002');
     assert.ok(similar[0]!.similarity > (similar.find((s) => s.youtube_id === 'COOKING0001')?.similarity ?? -1));
     assert.ok(!similar.some((s) => s.video_id === ids['CLIMBING001']), 'ne video samo');
+  });
+
+  test('novost: porovnává jen s dřív viděnými videi, nejbližší segment s odkazem', async () => {
+    const ids = await importAll(); // pořadí v knihovně: CLIMBING001, CLIMBING002, COOKING0001
+    const first = await repo.segmentNovelty(USER, ids['CLIMBING001']!, embedder.model);
+    assert.ok(first.length > 0);
+    assert.ok(first.every((r) => r.similarity === null && r.nearest_video_id === null), 'první video nemá s čím srovnat');
+
+    const second = await repo.segmentNovelty(USER, ids['CLIMBING002']!, embedder.model);
+    assert.ok(second.every((r) => r.nearest_video_id === ids['CLIMBING001']), 'jediné dřívější video');
+    const fingers = second.find((r) => r.topic === 'Visy na liště')!;
+
+    const cooking = await repo.segmentNovelty(USER, ids['COOKING0001']!, embedder.model);
+    const dough = cooking.find((r) => r.topic === 'Těsto')!;
+    assert.ok(fingers.similarity! > dough.similarity!, 'lezení k lezení je bližší než těsto k čemukoli');
+  });
+
+  test('klasifikace segmentu: bez historie nové, hranice prahů', () => {
+    assert.equal(classifySegment(null), 'new');
+    assert.equal(classifySegment(0.73), 'new');
+    assert.equal(classifySegment(0.74), 'related');
+    assert.equal(classifySegment(0.81), 'related');
+    assert.equal(classifySegment(0.86), 'known');
+    assert.equal(classifySegment(0.95), 'known');
+  });
+
+  test('souhrn novosti: související napůl, prázdné video nic nového', () => {
+    assert.deepEqual(summarizeNovelty(['new', 'new', 'related', 'known']), {
+      share: 0.625,
+      level: 'some',
+      counts: { new: 2, related: 1, known: 1 },
+    });
+    assert.equal(summarizeNovelty(['known', 'known', 'related']).level, 'low');
+    assert.equal(summarizeNovelty([]).share, 0);
   });
 
   test('bez embedderu nebo při jeho chybě zůstává fulltext', async () => {

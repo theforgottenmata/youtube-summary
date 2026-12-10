@@ -160,6 +160,28 @@ Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá
 **[omezení]** Nenajde synonyma, jiný jazyk ani parafrázi („síla prstů“ ≠ „finger strength“). To je hlavní mezera vůči cíli AI Memory.
 **[doporučení]** Další krok: `pgvector`, embedding pro každý segment (topic + insight + obraz), hybridní řazení (RRF z FTS a vektorů) a teprve potom grounded odpověď z nalezených segmentů.
 
+### 7b. Detekce novosti
+
+`GET /api/videos/:id/novelty`: ke každému segmentu nejbližší segment z videí s dřívějším `library_items.added_at` (lateral join, přesné hledání), podobnost poznatků z `segment_insight_embeddings` (jen text poznatku). `classifySegment` (`search/novelty.ts`): ≥ 0,86 už znáš, ≥ 0,74 rozšiřuje, jinak nové; souhrn videa = (nové + ½ rozšiřující) / segmenty, ≥ 0,7 většina nová, ≥ 0,3 část.
+**[fakt, 10. 12. 2026]** Embedding celého segmentu (název videa + téma + poznatek + obraz) se pro novost nehodí: na skutečné knihovně (20 videí) měly i nesouvisející segmenty podobnost ≥ 0,69 a obecná „Shrnutí a závěr“ se párovala mezi sebou. Jen poznatek: stejné tvrzení jinými slovy 0,90–0,93 (4 ručně psané páry), stejné téma s jinými fakty 0,73–0,81, jiné téma 0,60–0,73.
+**[otevřené]** Práh „už znáš“ není ověřený na skutečném opakování (v knihovně zatím žádné není).
+
+### 7c. Učební smyčka (opakování a vyzkoušej)
+
+- Otázky jsou sdílené k zápisku (`recall_question_sets`, `recall_questions`, jako segmenty), stav opakování je osobní (`recall_cards`: Leitnerovy přihrádky 1/3/7/16/35 dní, chybná odpověď → přihrádka 0, po poslední vyřazeno; první opakování 12 h po zápisku; max. 5 za 12 h). `LearnService.generateMissing` běží na pozadí po startu, po novém zápisku a při `GET /api/learn`; jedno textové volání na zápisek se schématem `{questions}`, nečitelný výstup nebo chybějící model → záloha z pojmů; prázdný výsledek se uloží, aby se video znovu neposílalo.
+- `action_items` (osobní): body `actions` ze zápisku podle pozice, stavy open → planned → done/skipped; návrat 7 dní po „zkusím“. Výsledky (`done` s textem) dostane znalostní karta tématu jako „co uživatel vyzkoušel“ a jsou součástí otisku karty (bez nich se otisk nemění, karty se nepřepočítají).
+- **[fakt, 10. 12. 2026]** 6 skutečných zápisků: otázky na principy a „proč“, ceny a názvy vynechané, cover písně 0 otázek; 2–3 tis. tokenů na zápisek.
+
+### 7d. Přínos z popisu
+
+`TakeawayService` (`video_takeaways`, sdílené k videu): videa zhlédnutá v okně stránky Dnes bez hudby a s načteným popisem → dávky po 15 → jedno textové volání `{items: [{index, takeaway}]}`; prázdná věta = popis nic neříká (uloží se `text = null`, nevymýšlí se). Spouští se na pozadí při `GET /api/today` (předtím `VideoDetailsFetcher.runOnce` pro nově zhlédnutá videa); znovu jen při změně názvu/popisu (`input_hash`) nebo verze zadání. Nečitelný výstup se uloží bez vět, aby se dávka neplatila při každém otevření.
+**[fakt, 10. 12. 2026]** 47 videí za týden: ~13,9 tis. tokenů celkem, 27 s; věta u 14 (přísné zadání bez upoutávek), u volnějšího zadání 22, ale s upoutávkami. Vzdělávací videa mají často prázdný popis (odkazy, kurzy), takže pro ně levná úroveň z popisu nestačí.
+Druhá fáze, **z řeči** (`takeaways/speech.ts`): video z tématu učení (nejbližší téma posledního Přehledu má `kind = 'learn'`), věta z popisu prázdná, bez analýzy, 3 min až `AUTO_ANALYZE_MAX_MINUTES` (délka z `video_details.duration_s`, jinak z `watch_progress`), max. `SPEECH_DAILY_LIMIT` za 24 h → `generateContent` s YouTube URL, `fps 0,02` a `mediaResolution LOW` → `{takeaway, points[3]}` přepíše řádek z popisu (`source = 'speech'`, `points`, `usage_metadata`). Chyba 429/5xx/síť → příště; jiná chyba poskytovatele (video nejde zpracovat) → uloží se bez věty, aby se neplatilo znovu.
+**[fakt, 10. 12. 2026]** ~2 tis. tokenů za minutu videa, skoro celé zvuk (9 min 18,7 tis., 13 min 26,3 tis., 19 min 39,1 tis., 8 min 17,1 tis., 11 min 22,8 tis.); asi třetina úsporné analýzy (0,2 fps). Kvalita: u návodů blízko plné analýzy, u výkladových videí obecnější.
+`video_details.duration_s` se ukládá při stahování detailů; u videí zhlédnutých za posledních 30 dní se jednou dotáhne (0 = YouTube délku neuvedl, neopakuje se).
+
+`cleanDescription` nechává matematické a měnové znaky („9b+“, „$25“); dřív je mazal a model pak psal „9b“.
+
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
 - Server bez přihlášení naslouchá jen na `127.0.0.1`.

@@ -12,14 +12,16 @@ export class StubAnalyzer implements VideoAnalyzer {
   readonly model = 'stub-model';
   readonly promptVersion = 'test-v1';
   calls: string[] = [];
+  depths: Array<string | undefined> = [];
   #respond: (url: string) => Promise<unknown>;
 
   constructor(respond: unknown | ((url: string) => Promise<unknown>)) {
     this.#respond = typeof respond === 'function' ? (respond as (url: string) => Promise<unknown>) : async () => respond;
   }
 
-  analyze(url: string): Promise<unknown> {
+  analyze(url: string, options?: { depth?: string }): Promise<unknown> {
     this.calls.push(url);
+    this.depths.push(options?.depth);
     return this.#respond(url);
   }
 }

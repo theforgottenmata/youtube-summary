@@ -90,6 +90,20 @@ V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, 
 
 **Doplnit znalosti** analyzuje 1–5 zhlédnutých, ale neanalyzovaných videí tématu (nejdřív ta, ke kterým ses vracel). Spustí se jen kliknutím a předem ukáže odhad tokenů podle tvých dosavadních analýz.
 
+## Dnes: večerní výběr
+
+Stránka **Dnes** ukáže videa zhlédnutá za posledních 24 h (nebo 3 dny / týden), nejnovější první, bez hudby (YouTube Music, kategorie Music a podle názvu koncerty, covery a remixy; kolik se vynechalo, stránka uvede). U každého je téma z Přehledu a kolik rozborů k němu už máš, u analyzovaných souhrn, kolik z videa bylo pro tebe nové. Pod názvem je **věta z popisu**: nejkonkrétnější věc, kterou video podle názvu a popisu na YouTube přináší (jedno textové volání na 15 videí, ~300 tokenů na video; potřebuje `YOUTUBE_API_KEY` kvůli popisům). Když popis obsahuje jen odkazy, sponzory nebo upoutávku, stránka napíše, že nic konkrétního neříká – věta se nevymýšlí. U videí z **témat učení** s prázdným popisem si model video sám „poslechne“ (řeč celá, obraz skoro žádný): věta se štítkem **z řeči** a 3 hlavní myšlenky s časem. Stojí to ~2 tis. tokenů za minutu videa (asi třetina úsporné analýzy), jen u videí 3–45 min, která nejsou analyzovaná, a nejvýš `SPEECH_DAILY_LIMIT` videí za 24 h (výchozí 10, `0` vypne). Zaškrtneš videa, ze kterých si chceš něco odnést, a **Analyzovat do hloubky** je pošle do plné analýzy (snímek po vteřině). Videa sem přidává rozšíření prohlížeče (v1 jen počítač).
+
+## Připomeň si a vyzkoušej
+
+Nahoře na stránce **Dnes** je učební smyčka nad zápisky:
+- **Připomeň si:** z každého zápisku model jednou sestaví 0–4 otázky na principy a postupy (ne na ceny, názvy písní a podobné drobnosti; hudba žádné otázky nedostane). Otázka se poprvé ukáže druhý den, nejdřív si odpověď vybavíš, pak ji odkryješ s odkazem na místo ve videu. „Věděl jsem“ ji posune na později (1, 3, 7, 16, 35 dní), „Nevěděl jsem“ vrátí na zítřek; nejvýš 5 otázek za posezení. Stojí to jedno textové volání na video (~2–3 tis. tokenů); bez `GEMINI_API_KEY` se otázky vezmou z pojmů zápisku.
+- **Vyzkoušej:** body „Vyzkoušej“ ze zápisků posledních dvou týdnů (nejvýš 2 z jednoho videa). „Zkusím“ si je uloží a po týdnu se aplikace zeptá **Zkusil jsi to?** Co napíšeš, jak to dopadlo, se při dalším sestavení znalostní karty tématu propíše k jejím akcím.
+
+## Co je pro tebe nové
+
+Detail analyzovaného videa ukazuje u každého segmentu, jestli je pro tebe **nový**, **rozšiřuje** téma, které znáš, nebo ho **už znáš**, a odkud (odkaz na místo v dřív viděném videu). Nad segmenty je souhrn („Většina je pro tebe nová“ / „Část je nová“ / „Většinu už znáš“). Porovnává se jen s videi, která jsi viděl dřív, takže starší video „nezestárne“. Podklad jsou embeddingy samotných poznatků (bez názvu videa a popisu obrazu); počítají se samy spolu s ostatními embeddingy.
+
 ## Mapa témat
 
 Pavučina tvých témat z Přehledu: velikost bubliny je podíl na sledování, barva učení/zábava, čáry spojují příbuzná témata (podobnost středů, každé téma ke 2 nejbližším). Klik na téma ukáže podíl, vývoj, podtémata a souvislosti; druhý klik otevře stránku tématu. Větší témata (od 30 videí) se při přepočtu Přehledu rozdělí na 2–6 podtémat (shlukování uvnitř tématu, názvy jedním voláním modelu). Stránka tématu má filtr podle podtématu, **všechna zhlédnutá videa** tématu a **doporučená videa** (z feedu podle shody s tématem; „Najít další na YouTube“ spustí jedno hledání, nejvýš jednou za hodinu na téma).
@@ -112,20 +126,20 @@ PGlite smí data otevřít jen jeden proces. Server i příkazy (`import-history
 
 ## Živá analýza při sledování (rozšíření prohlížeče)
 
-Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jakmile video opravdu běží 30 s (bez reklam a pauz; u krátkých videí polovinu délky), uloží ho do knihovny a historie. Analýza stojí kredity, proto se spustí automaticky jen když: video patří k tématu, které je pro tebe **učení** (podle Přehledu), viděl jsi aspoň **polovinu nebo 10 minut**, video má **3 až 45 minut** (`AUTO_ANALYZE_MAX_MINUTES`) a nevyčerpal jsi denní limit. Ostatní videa analyzuješ tlačítkem, kdykoli chceš. Ikonka rozšíření ukazuje `…` (analyzuje se), `✓` (hotovo), `max` (denní limit), `off` (server neběží); okno rozšíření i důvod, proč se video neanalyzovalo.
+Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jakmile video opravdu běží 30 s (bez reklam a pauz; u krátkých videí polovinu délky), uloží ho do knihovny a historie. Analýza stojí kredity, proto se ve výchozím stavu **nespouští sama**: videa, ze kterých si chceš něco odnést, vybereš večer na stránce **Dnes**. Automatiku zapneš `AUTO_ANALYZE_DAILY_LIMIT` (např. 3 za 24 h); pak se spustí jen když video patří k tématu **učení** (podle Přehledu), viděl jsi aspoň **polovinu nebo 10 minut**, video má **3 až 45 minut** (`AUTO_ANALYZE_MAX_MINUTES`) a nevyčerpal jsi limit. Ikonka rozšíření ukazuje `…` (analyzuje se), `✓` (hotovo), `max` (denní limit), `off` (server neběží); okno rozšíření i důvod, proč se video neanalyzovalo.
 
 Instalace (Chrome, Edge, Brave, Arc): `chrome://extensions` → zapnout **Režim pro vývojáře** → **Načíst rozbalené** → vybrat složku `extension`. Server musí běžet (`npm start`).
 
-- Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 3 za 24 h). Za limitem se video jen uloží do knihovny a analyzovat ho jde tlačítkem.
+- Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 0 = vypnuto). Bez analýzy se video jen uloží do knihovny a vybrat ho jde na stránce Dnes nebo tlačítkem.
 - Shorts jsou ve výchozím stavu vypnuté; práh, Shorts a adresu serveru změníš v okně rozšíření.
 - Funguje jen v prohlížeči na počítači, kde běží server. Videa z mobilu nebo TV doplní denní synchronizace účtu (níže).
 - Rozšíření posílá jen ID, název a kanál sledovaného videa, a jen na `127.0.0.1`/`localhost`.
 
-## Připojení účtu YouTube (automatická analýza nových videí)
+## Připojení účtu YouTube (import nových zhlédnutí)
 
-Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie a **nově zhlédnutá videa** (od okamžiku připojení) analyzuje, ale jen ta z témat učení. Stará historie se automaticky neanalyzuje.
+Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie, takže se objeví i videa z mobilu nebo TV. S `AUTO_ANALYZE_DAILY_LIMIT` > 0 navíc **nově zhlédnutá videa** (od okamžiku připojení) z témat učení analyzuje sama; ve výchozím stavu ne. Stará historie se automaticky neanalyzuje.
 
-**Cena analýzy.** Většinu ceny tvoří obraz videa. Model proto ve výchozím stavu vidí jeden snímek za 5 sekund (`ANALYSIS_FPS=0.2`); řeč slyší celou, takže shrnutí, poznatky i časy zůstávají, jen popis obrazu je hrubší. Přemýšlení modelu je nastavené na `GEMINI_THINKING=low` (týká se i pojmenování témat a karet). `ANALYSIS_FPS=default` a `GEMINI_THINKING=default` vrátí plné nastavení. Skutečnou spotřebu tokenů ukazuje detail videa. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 3 videa za 24 h; `0` automatickou analýzu vypne).
+**Cena analýzy.** Většinu ceny tvoří obraz videa. Video, které si vybereš sám (tlačítko Analyzovat, vložený odkaz, Doplnit znalosti), model vidí celé, snímek po vteřině. Automatická analýza (rozšíření, připojený účet) vidí jeden snímek za 5 sekund (`ANALYSIS_FPS=0.2`); řeč slyší celou, takže shrnutí, poznatky i časy zůstávají, jen popis obrazu je hrubší. Přemýšlení modelu je nastavené na `GEMINI_THINKING=low` (týká se i pojmenování témat a karet). `ANALYSIS_FPS=default` a `GEMINI_THINKING=default` vrátí plné nastavení. Skutečnou spotřebu tokenů ukazuje detail videa. Denní limit automatické analýzy je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí `0` = vypnuto).
 
 Jednorázové nastavení v Google Cloud Console (zhruba 10 minut):
 

@@ -126,8 +126,12 @@ export class DiscoverRepository {
          from videos v
          left join video_details vd on vd.video_id = v.id
          left join w on w.video_id = v.id
-        where vd.video_id is null and v.title is not null
+        where v.title is not null
           and exists (select 1 from library_items li where li.video_id = v.id)
+          and (vd.video_id is null
+               -- délka se dřív neukládala: dotáhnout u videí zhlédnutých za posledních 30 dní
+               or (vd.available and vd.duration_s is null
+                   and exists (select 1 from watch_events we where we.video_id = v.id and we.watched_at >= now() - interval '30 days')))
         order by coalesce(w.n, 0) desc, v.created_at desc, v.id
         limit $1`,
       [limit],
@@ -136,15 +140,15 @@ export class DiscoverRepository {
   }
 
   async saveVideoDetails(
-    items: Array<{ videoId: string; available: boolean; categoryId: string | null; tags: string[]; description: string | null; summary: string | null }>,
+    items: Array<{ videoId: string; available: boolean; categoryId: string | null; tags: string[]; description: string | null; summary: string | null; durationS?: number | null }>,
   ) {
     if (items.length === 0) return;
     await this.#db.query(
-      `insert into video_details (video_id, available, category_id, tags, description, summary)
-       select x.video_id, x.available, x.category_id, coalesce(x.tags, '[]'::jsonb), x.description, x.summary
-         from jsonb_to_recordset($1::jsonb) as x(video_id uuid, available boolean, category_id text, tags jsonb, description text, summary text)
+      `insert into video_details (video_id, available, category_id, tags, description, summary, duration_s)
+       select x.video_id, x.available, x.category_id, coalesce(x.tags, '[]'::jsonb), x.description, x.summary, x.duration_s
+         from jsonb_to_recordset($1::jsonb) as x(video_id uuid, available boolean, category_id text, tags jsonb, description text, summary text, duration_s int)
        on conflict (video_id) do update set available = excluded.available, category_id = excluded.category_id, tags = excluded.tags,
-         description = excluded.description, summary = excluded.summary, fetched_at = now()`,
+         description = excluded.description, summary = excluded.summary, duration_s = excluded.duration_s, fetched_at = now()`,
       [
         JSON.stringify(
           items.map((i) => ({
@@ -154,6 +158,7 @@ export class DiscoverRepository {
             tags: i.tags.map(withoutNul),
             description: i.description === null ? null : withoutNul(i.description),
             summary: i.summary === null ? null : withoutNul(i.summary),
+            duration_s: i.durationS ?? null,
           })),
         ),
       ],

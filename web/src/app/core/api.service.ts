@@ -20,7 +20,12 @@ import type {
   SearchResponse,
   Segment,
   SegmentCorrection,
+  ActionItem,
+  ActionStatus,
+  LearnState,
+  NoveltyResponse,
   SimilarResponse,
+  TodayResponse,
   VideoDetail,
 } from './api.types';
 
@@ -56,6 +61,26 @@ export class ApiService {
 
   video(id: string): Promise<VideoDetail> {
     return firstValueFrom(this.#http.get<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`));
+  }
+
+  learn(): Promise<LearnState> {
+    return firstValueFrom(this.#http.get<LearnState>('/api/learn'));
+  }
+
+  reviewCard(id: string, knew: boolean): Promise<unknown> {
+    return firstValueFrom(this.#http.post(`/api/learn/cards/${encodeURIComponent(id)}/review`, { knew }));
+  }
+
+  updateAction(id: string, status: ActionStatus, outcome?: string): Promise<ActionItem> {
+    return firstValueFrom(this.#http.post<ActionItem>(`/api/learn/actions/${encodeURIComponent(id)}`, { status, outcome }));
+  }
+
+  today(hours = 24): Promise<TodayResponse> {
+    return firstValueFrom(this.#http.get<TodayResponse>(`/api/today?hours=${hours}`));
+  }
+
+  novelty(id: string): Promise<NoveltyResponse> {
+    return firstValueFrom(this.#http.get<NoveltyResponse>(`/api/videos/${encodeURIComponent(id)}/novelty`));
   }
 
   similar(id: string): Promise<SimilarResponse> {

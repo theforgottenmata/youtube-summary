@@ -20,6 +20,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
           <span>Knowledge&nbsp;Engine</span>
         </a>
         <nav aria-label="Hlavní navigace">
+          <a routerLink="/today" routerLinkActive="active">Dnes</a>
           <a routerLink="/feed" routerLinkActive="active">Pro tebe</a>
           <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Knihovna</a>
           <a routerLink="/map" routerLinkActive="active">Mapa</a>

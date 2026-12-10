@@ -19,6 +19,9 @@ import { GeminiTopicLabeler } from './discover/labeler.ts';
 import { YouTubeClient } from './discover/youtube.ts';
 import { VideoDetailsFetcher } from './discover/video-details.ts';
 import { NotesService } from './notes/notes-service.ts';
+import { LearnRepository } from './learn/learn-repository.ts';
+import { LearnService } from './learn/learn-service.ts';
+import { TakeawayService } from './takeaways/takeaway-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
 import { AutoAnalysisPolicy } from './live/auto-policy.ts';
@@ -56,18 +59,19 @@ const discoverRepository = new DiscoverRepository(db);
 const youtube = config.youtubeApiKey
   ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) })
   : null;
+const videoDetails = youtube
+  ? new VideoDetailsFetcher({
+      discover: discoverRepository,
+      youtube,
+      log: (message, details) => console.log(`[detaily] ${message}`, details ? JSON.stringify(details) : ''),
+    })
+  : null;
 const indexer = embedder
   ? new EmbeddingIndexer({
       repository,
       embedder,
       discover: discoverRepository,
-      details: youtube
-        ? new VideoDetailsFetcher({
-            discover: discoverRepository,
-            youtube,
-            log: (message, details) => console.log(`[detaily] ${message}`, details ? JSON.stringify(details) : ''),
-          })
-        : null,
+      details: videoDetails,
       // ~100 textů za 2,1 s ≈ 2 850 za minutu (pod minutovým limitem API).
       pauseMs: 2100,
       log: (message, details) => console.log(`[hledání] ${message}`, details ? JSON.stringify(details) : ''),
@@ -82,6 +86,13 @@ const notes = analyzer instanceof GeminiClient
     })
   : null;
 
+// Otázky na opakování ze zápisků (levné textové volání jednou na zápisek; bez modelu z pojmů).
+const learn = new LearnService({
+  learn: new LearnRepository(db),
+  client: analyzer instanceof GeminiClient ? analyzer : null,
+  log: (message, details) => console.log(`[opakování] ${message}`, details ? JSON.stringify(details) : ''),
+});
+
 let overview: OverviewService | null = null;
 const service = new ImportService({
   onSegmentsChanged: () => {
@@ -89,6 +100,7 @@ const service = new ImportService({
     notes?.schedule();
     // Nový zápisek → karta tématu (po doplnění embeddingu názvu a zápisku).
     void Promise.all([indexer?.whenIdle(), notes?.whenIdle()]).then(() => overview?.scheduleCards(config.userId));
+    void (notes?.whenIdle() ?? Promise.resolve()).then(() => learn.schedule());
   },
   repository,
   analyzer,
@@ -174,6 +186,17 @@ const server = createApp({
   repository,
   sync,
   search,
+  learn,
+  // Věta z popisu ke každému zhlédnutému videu: jedno textové volání na 15 videí.
+  takeaways: new TakeawayService({
+    db,
+    client: analyzer instanceof GeminiClient ? analyzer : null,
+    prepare: async () => videoDetails?.runOnce(),
+    // Z řeči jen u témat učení, kde popis nic neříká (~2 tis. tokenů za minutu videa).
+    speechDailyLimit: config.speechDailyLimit,
+    speechMaxMinutes: config.autoAnalyzeMaxMinutes,
+    log: (message, details) => console.log(`[z popisu] ${message}`, details ? JSON.stringify(details) : ''),
+  }),
   live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit, policy: autoPolicy }),
   userId: config.userId,
   model: analyzer?.model ?? null,
@@ -183,6 +206,7 @@ const server = createApp({
 // Embeddingy: doplnit stávající analýzy po startu a pak pravidelně (po chybě další pokus).
 let indexTimer: NodeJS.Timeout | null = null;
 notes?.schedule(); // zápisky ke starším analýzám
+void (notes?.whenIdle() ?? Promise.resolve()).then(() => learn.schedule()); // otázky k zápiskům bez nich
 if (indexer) {
   indexer.schedule();
   // Po doplnění embeddingů jednou denně obnovit profil zájmů a doporučení.

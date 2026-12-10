@@ -19,6 +19,8 @@ import { SearchService } from '../search/search-service.ts';
 import { DiscoverError, type DiscoverService } from '../discover/discover-service.ts';
 import { AskError, type AskService } from '../ask/ask-service.ts';
 import { OverviewError, type OverviewService } from '../overview/overview-service.ts';
+import { LearnError, type LearnService } from '../learn/learn-service.ts';
+import type { TakeawayService } from '../takeaways/takeaway-service.ts';
 import { FeedError, type FeedService } from '../feed/feed-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
@@ -41,6 +43,10 @@ export interface AppOptions {
   onHistoryImported?: () => void;
   /** Živé hlášení sledování z rozšíření prohlížeče. */
   live?: LiveWatchService | null;
+  /** Učební smyčka: opakování a „vyzkoušej“. */
+  learn?: LearnService | null;
+  /** Levný přínos z popisu u zhlédnutých videí. */
+  takeaways?: TakeawayService | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
   userId: string;
   model: string | null;
@@ -671,6 +677,81 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if (path === '/api/learn' || path.startsWith('/api/learn/')) {
+      const learn = options.learn;
+      if (!learn) throw new HttpError(503, 'LEARN_NOT_CONFIGURED', 'Opakování není na serveru zapnuté.');
+      if (method === 'GET' && path === '/api/learn') {
+        learn.schedule(); // otázky k novým zápiskům na pozadí
+        return send(res, 200, await learn.today(userId));
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/learn/cards/(${UUID})/review$`)))) {
+        const body = (await readJson(req)) as { knew?: unknown } | null;
+        return send(res, 200, await learn.review(userId, match[1]!, body?.knew));
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/learn/actions/(${UUID})$`)))) {
+        return send(res, 200, await learn.updateAction(userId, match[1]!, await readJson(req)));
+      }
+      throw new HttpError(404, 'NOT_FOUND', 'Neznámý endpoint.');
+    }
+
+    if (method === 'GET' && path === '/api/today') {
+      const hours = Math.min(168, Math.max(1, Number(url.searchParams.get('hours')) || 24));
+      const { rows, musicSkipped } = await repository.recentWatches(userId, hours);
+      const days = Math.ceil(hours / 24);
+      options.takeaways?.schedule(userId, days); // věty z popisu na pozadí
+      const takeawaysPending = options.takeaways ? await options.takeaways.pending(userId, days) : 0;
+      const items = await Promise.all(
+        rows.map(async (r) => ({
+          videoId: r.video_id,
+          youtubeId: r.youtube_id,
+          title: r.title,
+          channelName: r.channel_name,
+          thumbnailUrl: r.thumbnail_url ?? thumbnailUrl(r.youtube_id),
+          lastWatchedAt: r.last_watched_at,
+          watchCount: r.watch_count,
+          analyzed: r.analyzed,
+          lastRunStatus: r.last_run_status,
+          topic: r.topic_id ? { id: r.topic_id, label: r.topic_label, kind: r.topic_kind, analyzedVideos: r.analyzed_in_topic ?? 0 } : null,
+          novelty: r.analyzed ? ((await search.novelty(userId, r.video_id))?.summary ?? null) : null,
+          takeaway: r.takeaway_done
+            ? {
+                text: r.takeaway,
+                source: r.takeaway_source,
+                points: r.takeaway_points.map((p) => ({
+                  text: p.text,
+                  startS: p.start_s,
+                  url: p.start_s != null ? timestampUrl(r.youtube_id, p.start_s) : null,
+                })),
+              }
+            : null,
+        })),
+      );
+      return send(res, 200, { hours, analyzerConfigured: service.analyzerConfigured, musicSkipped, takeawaysPending, items });
+    }
+
+    if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/novelty$`)))) {
+      await service.getVideoDetail(userId, match[1]!); // 404 pro video mimo knihovnu
+      const result = await search.novelty(userId, match[1]!);
+      return send(res, 200, {
+        enabled: result !== null,
+        summary: result?.summary ?? null,
+        segments: (result?.segments ?? []).map((s) => ({
+          segmentId: s.segment_id,
+          kind: s.kind,
+          similarity: s.similarity,
+          nearest: s.nearest_video_id === null
+            ? null
+            : {
+                videoId: s.nearest_video_id,
+                title: s.nearest_title,
+                topic: s.nearest_topic,
+                startS: s.nearest_start_s,
+                url: timestampUrl(s.nearest_youtube_id!, s.nearest_start_s!),
+              },
+        })),
+      });
+    }
+
     if (path.startsWith('/api/')) {
       throw new HttpError(404, 'NOT_FOUND', 'Neznámý endpoint.');
     }
@@ -684,7 +765,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError || error instanceof FeedError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError || error instanceof FeedError || error instanceof LearnError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

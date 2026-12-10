@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { canonicalVideoUrl, parseYouTubeId } from '../domain/youtube.ts';
 import { DEFAULT_SEGMENT_RULES, validateSegmentsPayload, type SegmentRules } from '../domain/segments.ts';
-import { ProviderError, type VideoAnalyzer } from '../gemini/client.ts';
+import { ProviderError, type AnalysisDepth, type VideoAnalyzer } from '../gemini/client.ts';
 import { extractModelOutput, ResponseFormatError, type ExtractedOutput } from '../gemini/response.ts';
 import type { EffectiveSegmentRow, Repository, RunRow, RunTrigger, SegmentCorrection, VideoRow } from '../db/repository.ts';
 import type { VideoMetadataFetcher } from './metadata.ts';
@@ -211,7 +211,9 @@ export class ImportService {
     );
     if (!created) return { video, run, outcome: 'in_progress' };
 
-    const task = this.#process(video, run, analyzer).catch((error: unknown) => {
+    // Ruční spuštění = uživatel si video vybral → plný obraz. Automatické (live/auto) šetří.
+    const depth = trigger === 'manual' ? 'full' : 'economy';
+    const task = this.#process(video, run, analyzer, depth).catch((error: unknown) => {
       this.#log('Neošetřená chyba při zpracování', { runId: run.id, error: String(error) });
     });
     this.#pending.add(task);
@@ -219,7 +221,7 @@ export class ImportService {
     return { video, run, outcome: 'started' };
   }
 
-  async #process(video: VideoRow, run: RunRow, analyzer: VideoAnalyzer): Promise<void> {
+  async #process(video: VideoRow, run: RunRow, analyzer: VideoAnalyzer, depth: AnalysisDepth): Promise<void> {
     await this.#repo.markRunning(run.id);
     const started = this.#now();
     const elapsed = () => Math.max(0, Math.round(this.#now() - started));
@@ -227,7 +229,7 @@ export class ImportService {
 
     let raw: unknown;
     try {
-      raw = await analyzer.analyze(video.source_url);
+      raw = await analyzer.analyze(video.source_url, { depth });
     } catch (error) {
       const code = error instanceof ProviderError ? error.code : 'PROVIDER_ERROR';
       const message = error instanceof Error ? error.message : String(error);

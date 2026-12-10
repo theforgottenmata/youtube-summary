@@ -48,6 +48,7 @@ describe('import', () => {
     await svc.whenIdle();
 
     assert.deepEqual(analyzer.calls, [URL_A]);
+    assert.deepEqual(analyzer.depths, ['full'], 'ručně vložené video = plná analýza obrazu');
     const detail = await svc.getVideoDetail(USER, started.video.id);
     assert.equal(detail.video.youtube_id, 'TESTVIDEO01');
     assert.equal(detail.video.source_url, URL_A);

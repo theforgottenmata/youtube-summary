@@ -174,6 +174,84 @@ export interface SimilarResponse {
   items: SimilarVideo[];
 }
 
+export type SegmentNoveltyKind = 'new' | 'related' | 'known';
+
+export interface SegmentNovelty {
+  segmentId: string;
+  kind: SegmentNoveltyKind;
+  similarity: number | null;
+  /** Nejbližší pasáž z dřív viděného videa. */
+  nearest: { videoId: string; title: string | null; topic: string; startS: number; url: string } | null;
+}
+
+export interface NoveltyResponse {
+  enabled: boolean;
+  summary: { share: number; level: 'high' | 'some' | 'low'; counts: Record<SegmentNoveltyKind, number> } | null;
+  segments: SegmentNovelty[];
+}
+
+export interface TodayItem {
+  videoId: string;
+  youtubeId: string;
+  title: string | null;
+  channelName: string | null;
+  thumbnailUrl: string;
+  lastWatchedAt: string;
+  watchCount: number;
+  analyzed: boolean;
+  lastRunStatus: 'queued' | 'running' | 'succeeded' | 'failed' | null;
+  /** Téma z Přehledu a kolik jiných analyzovaných videí v něm už máš. */
+  topic: { id: string; label: string | null; kind: 'learn' | 'fun' | null; analyzedVideos: number } | null;
+  novelty: NoveltyResponse['summary'];
+  /** Věta z popisu na YouTube; `text: null` = popis nic konkrétního neříká; null = zatím nevznikla. */
+  takeaway: {
+    text: string | null;
+    /** description = z popisu na YouTube; speech = z řeči videa (témata učení s prázdným popisem). */
+    source: 'description' | 'speech' | null;
+    points: Array<{ text: string; startS: number | null; url: string | null }>;
+  } | null;
+}
+
+export interface TodayResponse {
+  hours: number;
+  analyzerConfigured: boolean;
+  /** Kolik hudebních videí (klipy, koncerty, covery) se do výběru nedostalo. */
+  musicSkipped: number;
+  /** Kolik vět z popisu se ještě počítá (klient se za chvíli zeptá znovu). */
+  takeawaysPending: number;
+  items: TodayItem[];
+}
+
+export interface RecallCard {
+  id: string;
+  question: string;
+  answer: string;
+  box: number;
+  reviews: number;
+  video: { id: string; title: string | null; youtubeId: string };
+  url: string | null;
+  startS: number | null;
+}
+
+export type ActionStatus = 'open' | 'planned' | 'done' | 'skipped';
+
+export interface ActionItem {
+  id: string;
+  status: ActionStatus;
+  text: string;
+  plannedAt: string | null;
+  resolvedAt: string | null;
+  outcome: string | null;
+  video: { id: string; title: string | null; youtubeId: string };
+  url: string | null;
+  startS: number | null;
+}
+
+export interface LearnState {
+  recall: { cards: RecallCard[]; due: number; reviewedThisSession: number; sessionLimit: number };
+  actions: { followUps: ActionItem[]; planned: ActionItem[]; offers: ActionItem[] };
+}
+
 export interface ApiConfig {
   analyzerConfigured: boolean;
   model: string | null;
