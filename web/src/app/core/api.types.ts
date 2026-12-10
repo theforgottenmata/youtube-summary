@@ -560,8 +560,8 @@ export interface Goal {
   snoozed: boolean;
   /** Za posledních 7 dní: puštěné kroky a kolik z nich opravdu zhlédnuto. */
   week: { started: number; watched: number };
-  /** Krátké video (3–15 min) jako nejmenší krok k cíli. */
-  step: FeedItem | null;
+  /** Krátké video (3–15 min) jako nejmenší krok k cíli; `why` = proč právě tohle. */
+  step: (FeedItem & { why: string[] }) | null;
 }
 
 export interface GoalsState {

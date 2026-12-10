@@ -12,7 +12,7 @@ import { GeminiClient } from '../src/gemini/client.ts';
 import { OverviewRepository } from '../src/overview/overview-repository.ts';
 import { OverviewService } from '../src/overview/overview-service.ts';
 import { channelKeyFromUrl, FeedRepository } from '../src/feed/feed-repository.ts';
-import { FeedService } from '../src/feed/feed-service.ts';
+import { FeedService, stepReasons } from '../src/feed/feed-service.ts';
 import { diversify, goalMatch, relevance, scoreItem, withLearningShare } from '../src/feed/scoring.ts';
 import { ImportService } from '../src/import/import-service.ts';
 import { createApp } from '../src/http/app.ts';
@@ -192,6 +192,12 @@ describe('pomocné funkce', () => {
     assert.equal(channelKeyFromUrl(`https://www.youtube.com/channel/${CLIMB_CH}`), CLIMB_CH);
     assert.equal(channelKeyFromUrl('https://www.youtube.com/@pekar'), '@pekar');
     assert.equal(channelKeyFromUrl('https://example.com/x'), null);
+  });
+  test('důvody kroku: stupeň shody, délka, popularita, lajky, stáří, známý kanál', () => {
+    const base = { duration_s: 540, view_count: 250_000, like_count: 12_000, published_at: new Date(NOW.getTime() - 10 * DAY), reasons: ['Kanál, který často sleduješ'] };
+    assert.deepEqual(stepReasons(base as never, 0.78, NOW), ['přesně k cíli', 'jen 9 min', 'populární', 'hodně lajků', 'nové', 'kanál, který sleduješ']);
+    const plain = { duration_s: null, view_count: 500, like_count: null, published_at: new Date(NOW.getTime() - 400 * DAY), reasons: [] };
+    assert.deepEqual(stepReasons(plain as never, 0.69, NOW), ['souvisí s cílem']);
   });
   test('shoda s cílem (název jako dotaz): pod 0,64 nic, od 0,74 plná', () => {
     assert.equal(goalMatch(0.6), 0);
@@ -480,6 +486,7 @@ describe('cíle: váha, přidání z videa a krok k cíli', () => {
     const state = await feed.goals(USER);
     const goal = state.goals[0]!;
     assert.equal(goal.step?.youtubeId, 'FILMING0001', 'krátké (11 min) video k cíli; 48min se nenabízí');
+    assert.ok(goal.step!.why.includes('jen 11 min') && goal.step!.why.includes('populární'), goal.step!.why.join(' · '));
     assert.deepEqual(goal.week, { started: 0, watched: 0 });
 
     const afterStart = await feed.stepAction(USER, goal.id, { youtubeId: 'FILMING0001', action: 'started' });
