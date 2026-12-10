@@ -130,7 +130,46 @@ async function progress(payload, tabId) {
   if (state === 'in_progress') await poll(serverUrl, entry, tabId);
 }
 
+/**
+ * Ruční analýza z okna rozšíření: plná analýza (obraz po vteřině), stejně jako tlačítko
+ * v aplikaci. Hotovou analýzu server znovu použije a nic nestojí.
+ */
+async function analyze(payload, tabId) {
+  const { serverUrl } = await loadSettings();
+  const { recent = [] } = await chrome.storage.local.get('recent');
+  const previous = recent.find((e) => e.youtubeId === payload.youtubeId) ?? {};
+  await remember({ ...previous, youtubeId: payload.youtubeId, title: previous.title ?? payload.title, state: 'requesting', at: Date.now() });
+  let body;
+  try {
+    const res = await fetch(`${serverUrl}/api/imports`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: payload.url }),
+    });
+    body = await res.json();
+    if (!res.ok) throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
+  } catch (error) {
+    const offline = error instanceof TypeError; // fetch neprošel = server neběží
+    await remember({ ...previous, youtubeId: payload.youtubeId, title: previous.title ?? payload.title, state: offline ? 'offline' : 'failed', error: String(error.message ?? error), at: Date.now() });
+    await setBadge(tabId, offline ? 'offline' : 'failed');
+    return;
+  }
+  const entry = {
+    ...previous,
+    youtubeId: body.video.youtubeId,
+    videoId: body.video.id,
+    title: body.video.title ?? previous.title ?? payload.title,
+    analysis: 'manual',
+    state: statusOf(body.run) ?? 'in_progress',
+    at: Date.now(),
+  };
+  await remember(entry);
+  await setBadge(tabId, entry.state);
+  if (entry.state === 'in_progress') await poll(serverUrl, entry, tabId);
+}
+
 chrome.runtime.onMessage.addListener((message, sender) => {
+  if (message?.type === 'analyze' && message.payload?.url) void analyze(message.payload, message.tabId ?? sender.tab?.id);
   if (message?.type === 'watch' && message.payload?.url) void report(message.payload, sender.tab?.id);
   if (message?.type === 'progress' && message.payload?.url) void progress(message.payload, sender.tab?.id);
 });
