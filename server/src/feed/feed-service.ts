@@ -489,6 +489,7 @@ export class FeedService {
     const out = [];
     for (const g of goals) {
       let step: FeedItemRow | null = null;
+      let stepSim = 0;
       if (g.query_embedding && !snoozed.has(g.id)) {
         const ranked = short
           .filter((i) => !taken.has(i.youtube_id) && !usedBy.has(`${g.id}:${i.youtube_id}`))
@@ -497,6 +498,7 @@ export class FeedService {
           // Hlavně shoda s cílem; skóre feedu (čerstvost, kvalita) rozhodne mezi podobně dobrými.
           .sort((a, b) => goalMatch(b.sim) + 0.3 * b.i.score - (goalMatch(a.sim) + 0.3 * a.i.score));
         step = ranked[0]?.i ?? null;
+        stepSim = ranked[0]?.sim ?? 0;
         if (step) taken.add(step.youtube_id);
         else this.#findForGoal(userId, g);
       }
@@ -508,7 +510,7 @@ export class FeedService {
         fromVideo: g.source_video_id !== null,
         snoozed: snoozed.has(g.id),
         week: p,
-        step: step ? itemDto(step) : null,
+        step: step ? { ...itemDto(step), why: stepReasons(step, stepSim, now) } : null,
       });
     }
     return { configured: { embeddings: this.#embedder !== null, search: this.#youtube !== null }, goals: out };
@@ -1022,4 +1024,23 @@ function intentDto(r: IntentRow) {
 function parseGoalWeight(value: unknown): GoalWeight {
   if (value === 1 || value === 2 || value === 3) return value;
   throw new FeedError('INVALID_WEIGHT', 'Váha cíle musí být 1 (zajímá mě), 2 (chci víc), nebo 3 (priorita).');
+}
+
+/**
+ * Proč právě tenhle krok, lidsky: jak sedí k cíli (stupeň, ne procenta – odpovídající videa
+ * mají 0,72–0,79, procenta by byla skoro vždy ~100 %), délka, popularita, stáří, známý kanál.
+ */
+export function stepReasons(item: FeedItemRow, sim: number, now: Date): string[] {
+  const out: string[] = [sim >= 0.76 ? 'přesně k cíli' : sim >= 0.72 ? 'dobře sedí k cíli' : 'souvisí s cílem'];
+  if (item.duration_s) out.push(`jen ${Math.max(1, Math.round(item.duration_s / 60))} min`);
+  const views = item.view_count ?? 0;
+  if (views >= 1_000_000) out.push('velmi populární');
+  else if (views >= 100_000) out.push('populární');
+  if (item.like_count !== null && views >= 1000 && item.like_count / views >= 0.04) out.push('hodně lajků');
+  if (item.published_at) {
+    const days = (now.getTime() - item.published_at.getTime()) / DAY;
+    if (days <= 30) out.push('nové');
+  }
+  if (item.reasons.some((r) => r.startsWith('Kanál') || r.includes('dokoukáváš'))) out.push('kanál, který sleduješ');
+  return out;
 }

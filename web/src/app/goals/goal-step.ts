@@ -30,8 +30,10 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
             {{ v.channelName ?? '' }}
             @if (v.viewCount !== null) { · {{ views(v.viewCount) }} zhlédnutí }
             @if (v.publishedAt) { · <span [title]="'Vydáno ' + (v.publishedAt | date: 'd. M. y')">{{ ago(v.publishedAt) }}</span> }
-            @if (v.durationS) { · stačí {{ minutes(v.durationS) }} minut }
           </p>
+          @if (v.why.length > 0) {
+            <p class="why small"><span class="why-label">Proč:</span> {{ v.why.join(' · ') }}</p>
+          }
           <div class="buttons">
             <a class="btn btn-primary" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="act('started')">Pustit</a>
             <button type="button" class="btn" (click)="act('skipped')" [disabled]="busy()">Jiné video</button>
@@ -56,7 +58,10 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
     .eyebrow-line strong { color: var(--fg); }
     .title { font-weight: 600; color: inherit; text-decoration: none; display: block; }
     .title:hover { color: var(--accent); }
-    .body p { margin: 0.125rem 0 0.625rem; }
+    .body p { margin: 0.125rem 0 0.375rem; }
+    .why { color: var(--fg); }
+    .why-label { color: var(--muted); }
+    .buttons { margin-top: 0.5rem; }
     .buttons { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
     .btn { text-decoration: none; }
     .link { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; text-decoration: underline; margin-left: 0.25rem; }
