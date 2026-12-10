@@ -178,7 +178,7 @@ Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá
 **[fakt, 10. 12. 2026]** 47 videí za týden: ~13,9 tis. tokenů celkem, 27 s; věta u 14 (přísné zadání bez upoutávek), u volnějšího zadání 22, ale s upoutávkami. Vzdělávací videa mají často prázdný popis (odkazy, kurzy), takže pro ně levná úroveň z popisu nestačí.
 Druhá fáze, **z řeči** (`takeaways/speech.ts`): video z tématu učení (nejbližší téma posledního Přehledu má `kind = 'learn'`), věta z popisu prázdná, bez analýzy, 3 min až `AUTO_ANALYZE_MAX_MINUTES` (délka z `video_details.duration_s`, jinak z `watch_progress`), max. `SPEECH_DAILY_LIMIT` za 24 h → `generateContent` s YouTube URL, `fps 0,02` a `mediaResolution LOW` → `{takeaway, points[3]}` přepíše řádek z popisu (`source = 'speech'`, `points`, `usage_metadata`). Chyba 429/5xx/síť → příště; jiná chyba poskytovatele (video nejde zpracovat) → uloží se bez věty, aby se neplatilo znovu.
 **[fakt, 10. 12. 2026]** ~2 tis. tokenů za minutu videa, skoro celé zvuk (9 min 18,7 tis., 13 min 26,3 tis., 19 min 39,1 tis., 8 min 17,1 tis., 11 min 22,8 tis.); asi třetina úsporné analýzy (0,2 fps). Kvalita: u návodů blízko plné analýzy, u výkladových videí obecnější.
-`video_details.duration_s` se ukládá při stahování detailů; u videí zhlédnutých za posledních 30 dní se jednou dotáhne (0 = YouTube délku neuvedl, neopakuje se).
+`video_details.duration_s`, `published_at` a `view_count` se ukládají při stahování detailů (stránka Dnes ukazuje zhlédnutí a stáří videa); u videí zhlédnutých za posledních 30 dní se jednou dotáhne (0 = YouTube délku neuvedl, neopakuje se).
 
 `cleanDescription` nechává matematické a měnové znaky („9b+“, „$25“); dřív je mazal a model pak psal „9b“.
 

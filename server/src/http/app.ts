@@ -739,6 +739,8 @@ export function createApp(options: AppOptions): Server {
           channelName: r.channel_name,
           thumbnailUrl: r.thumbnail_url ?? thumbnailUrl(r.youtube_id),
           lastWatchedAt: r.last_watched_at,
+          publishedAt: r.published_at,
+          viewCount: r.view_count === null ? null : Number(r.view_count),
           watchCount: r.watch_count,
           analyzed: r.analyzed,
           lastRunStatus: r.last_run_status,

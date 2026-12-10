@@ -78,10 +78,11 @@ function fakeYouTube() {
             categoryId: id.startsWith('VAGUE') ? '17' : '24',
             tags: id.startsWith('VAGUE') ? ['hangboard', 'lezení'] : [],
             description: id.startsWith('VAGUE') ? 'Trénink prstů na liště.\u0000\nhttps://shop.example.com' : '',
+            publishedAt: '2026-09-01T10:00:00Z',
             thumbnails: {},
           },
           contentDetails: { duration: 'PT10M' },
-          statistics: {},
+          statistics: { viewCount: '1234567' },
         })),
     });
   }) as unknown as typeof fetch;
@@ -119,6 +120,14 @@ describe('detaily videí a embedding obsahu', () => {
     );
     assert.equal(rows.filter((r) => !r.available).length, 1);
     assert.equal(rows.at(-1)!.summary, 'Kategorie: Sport\nŠtítky: hangboard, lezení\nPopis: Trénink prstů na liště.');
+    const { rows: stats } = await db.query<{ duration_s: number; published_at: Date; view_count: string }>(
+      `select duration_s, published_at, view_count from video_details where available limit 1`,
+    );
+    assert.deepEqual(
+      [stats[0]!.duration_s, stats[0]!.published_at.toISOString(), Number(stats[0]!.view_count)],
+      [600, '2026-09-01T10:00:00.000Z', 1234567],
+      'délka, datum vydání a zhlédnutí z YouTube',
+    );
 
     // Název sám o lezení nic neříká; embedding s popisem leží v konceptu lezení.
     const { rows: emb } = await db.query<{ embedding: string }>(

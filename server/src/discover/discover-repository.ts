@@ -129,8 +129,10 @@ export class DiscoverRepository {
         where v.title is not null
           and exists (select 1 from library_items li where li.video_id = v.id)
           and (vd.video_id is null
-               -- délka se dřív neukládala: dotáhnout u videí zhlédnutých za posledních 30 dní
-               or (vd.available and vd.duration_s is null
+               -- délka, datum vydání a zhlédnutí se dřív neukládaly: dotáhnout u videí zhlédnutých
+               -- za posledních 30 dní; nejvýš jednou denně (YouTube údaj někdy neuvede)
+               or (vd.available and (vd.duration_s is null or vd.published_at is null)
+                   and vd.fetched_at < now() - interval '1 day'
                    and exists (select 1 from watch_events we where we.video_id = v.id and we.watched_at >= now() - interval '30 days')))
         order by coalesce(w.n, 0) desc, v.created_at desc, v.id
         limit $1`,
@@ -140,15 +142,17 @@ export class DiscoverRepository {
   }
 
   async saveVideoDetails(
-    items: Array<{ videoId: string; available: boolean; categoryId: string | null; tags: string[]; description: string | null; summary: string | null; durationS?: number | null }>,
+    items: Array<{ videoId: string; available: boolean; categoryId: string | null; tags: string[]; description: string | null; summary: string | null; durationS?: number | null; publishedAt?: string | null; viewCount?: number | null }>,
   ) {
     if (items.length === 0) return;
     await this.#db.query(
-      `insert into video_details (video_id, available, category_id, tags, description, summary, duration_s)
-       select x.video_id, x.available, x.category_id, coalesce(x.tags, '[]'::jsonb), x.description, x.summary, x.duration_s
-         from jsonb_to_recordset($1::jsonb) as x(video_id uuid, available boolean, category_id text, tags jsonb, description text, summary text, duration_s int)
+      `insert into video_details (video_id, available, category_id, tags, description, summary, duration_s, published_at, view_count)
+       select x.video_id, x.available, x.category_id, coalesce(x.tags, '[]'::jsonb), x.description, x.summary, x.duration_s, x.published_at, x.view_count
+         from jsonb_to_recordset($1::jsonb) as x(video_id uuid, available boolean, category_id text, tags jsonb, description text, summary text,
+                                                 duration_s int, published_at timestamptz, view_count bigint)
        on conflict (video_id) do update set available = excluded.available, category_id = excluded.category_id, tags = excluded.tags,
-         description = excluded.description, summary = excluded.summary, duration_s = excluded.duration_s, fetched_at = now()`,
+         description = excluded.description, summary = excluded.summary, duration_s = excluded.duration_s,
+         published_at = excluded.published_at, view_count = excluded.view_count, fetched_at = now()`,
       [
         JSON.stringify(
           items.map((i) => ({
@@ -159,6 +163,8 @@ export class DiscoverRepository {
             description: i.description === null ? null : withoutNul(i.description),
             summary: i.summary === null ? null : withoutNul(i.summary),
             duration_s: i.durationS ?? null,
+            published_at: i.publishedAt ?? null,
+            view_count: i.viewCount ?? null,
           })),
         ),
       ],
