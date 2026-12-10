@@ -22,6 +22,7 @@ import type {
   SegmentCorrection,
   ActionItem,
   ActionStatus,
+  GoalSearchResult,
   GoalWeight,
   GoalsState,
   LearnState,
@@ -171,6 +172,14 @@ export class ApiService {
 
   suggestGoal(videoId: string): Promise<{ label: string }> {
     return firstValueFrom(this.#http.get<{ label: string }>(`/api/goals/suggest?videoId=${encodeURIComponent(videoId)}`));
+  }
+
+  rateGoalVideo(goalId: string, itemId: string, value: 'like' | 'dislike' | 'clear'): Promise<GoalsState> {
+    return firstValueFrom(this.#http.post<GoalsState>(`/api/goals/${encodeURIComponent(goalId)}/videos/${encodeURIComponent(itemId)}`, { value }));
+  }
+
+  searchGoal(goalId: string): Promise<GoalSearchResult> {
+    return firstValueFrom(this.#http.post<GoalSearchResult>(`/api/goals/${encodeURIComponent(goalId)}/search`, {}));
   }
 
   goalStep(goalId: string, youtubeId: string, action: 'started' | 'skipped' | 'snoozed'): Promise<GoalsState> {

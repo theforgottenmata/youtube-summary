@@ -19,7 +19,7 @@ import {
   type TopicQueryRow,
 } from './feed-repository.ts';
 import { generateTopicQueries } from './topic-queries.ts';
-import { DEFAULT_LEARN_SHARE, EXCESS_FULL, diversify, goalMatch, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
+import { DEFAULT_LEARN_SHARE, EXCESS_FULL, closeness, diversify, goalMatch, relevance, scoreItem, withLearningShare, type ChannelTaste, type ScoringContext, type TasteTopic } from './scoring.ts';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -45,8 +45,11 @@ const MAX_GOALS = 20;
 /** Krok k cíli: krátké video, aby začátek nebyl práce (3–15 min). */
 const STEP_MIN_S = 180;
 const STEP_MAX_S = 15 * 60;
-/** Krok: podobnost videa k cíli jako dotazu (odpovídající 0,72–0,79, nesouvisející ~0,6). */
+/** Video k cíli: podobnost k cíli jako dotazu (odpovídající 0,72–0,79, nesouvisející ~0,6). */
 const STEP_MIN_SIM = 0.68;
+/** … nebo blízkost k videu, které uživatel u cíle označil 👍 (víc takových i bez cíle v názvu). */
+const GOAL_LIKED_MIN = 0.6;
+const GOAL_LIST = 8;
 
 /** Kolik hledání (po 100 jednotkách kvóty) na jednu obnovu podle podílu učení. */
 export function topicSearchBudget(share: number): number {
@@ -470,50 +473,103 @@ export class FeedService {
   }
 
   /**
-   * Cíle s krokem: ke každému nejlépe padnoucí krátké video z feedu (3–15 min), které uživatel
-   * ještě neviděl, nepřeskočil a nepustil; cíle odložené „dnes ne“ bez kroku. Pokrok za 7 dní.
-   * Cíl bez vhodného videa spustí na pozadí jedno hledání (nejvýš jednou za hodinu na cíl).
+   * Cíle s videy. Ke každému cíli seznam videí z feedu seřazený podle shody s názvem cíle
+   * (jako dotaz) a podle hodnocení u cíle: blízko 👍 nahoru (i bez cíle v názvu), blízko 👎 pryč.
+   * Krok = nejlepší krátké video (3–15 min), které uživatel nepustil ani nepřeskočil; „dnes ne“
+   * krok vynechá. Cíl bez videa spustí na pozadí jedno hledání (nejvýš jednou za hodinu).
    */
   async goals(userId: string) {
     const now = this.#now();
     const goals = this.#embedder ? await this.#goalsWithEmbedding(userId) : await this.#repo.goals(userId);
-    const [items, used, snoozed, progress] = await Promise.all([
+    const [items, used, snoozed, progress, feedback] = await Promise.all([
       this.#embedder ? this.#repo.activeItems(userId) : Promise.resolve([]),
       this.#repo.usedStepVideos(userId),
       this.#repo.snoozedGoals(userId, new Date(now.getTime() - 16 * HOUR)),
       this.#repo.stepProgress(userId, new Date(now.getTime() - 7 * DAY)),
+      this.#repo.goalFeedback(userId),
     ]);
+    const ctx = this.#embedder && goals.length > 0 ? await this.#context(userId) : null;
     const usedBy = new Set(used.map((u) => `${u.goal_id}:${u.youtube_id}`));
-    const short = items.filter((i) => i.embedding && i.duration_s !== null && i.duration_s >= STEP_MIN_S && i.duration_s <= STEP_MAX_S);
-    const taken = new Set<string>(); // jedno video jen k jednomu cíli
+    const withVec = items.filter((i) => i.embedding);
+    const taken = new Set<string>(); // krok: jedno video jen k jednomu cíli
     const out = [];
     for (const g of goals) {
-      let step: FeedItemRow | null = null;
-      let stepSim = 0;
-      if (g.query_embedding && !snoozed.has(g.id)) {
-        const ranked = short
-          .filter((i) => !taken.has(i.youtube_id) && !usedBy.has(`${g.id}:${i.youtube_id}`))
-          .map((i) => ({ i, sim: dot(i.embedding!, g.query_embedding!) }))
-          .filter((x) => x.sim >= STEP_MIN_SIM)
-          // Hlavně shoda s cílem; skóre feedu (čerstvost, kvalita) rozhodne mezi podobně dobrými.
-          .sort((a, b) => goalMatch(b.sim) + 0.3 * b.i.score - (goalMatch(a.sim) + 0.3 * a.i.score));
-        step = ranked[0]?.i ?? null;
-        stepSim = ranked[0]?.sim ?? 0;
-        if (step) taken.add(step.youtube_id);
-        else this.#findForGoal(userId, g);
+      const rated = feedback.filter((f) => f.goal_id === g.id);
+      const liked = rated.filter((f) => f.value === 1);
+      const disliked = rated.filter((f) => f.value === -1);
+      const ratedIds = new Set(rated.map((f) => f.youtube_id));
+      let videos: RankedGoalVideo[] = [];
+      if (g.query_embedding && ctx) {
+        videos = rankForGoal(withVec.filter((i) => !ratedIds.has(i.youtube_id)), g.query_embedding, liked, disliked, ctx.mean);
       }
-      const p = progress.get(g.id) ?? { started: 0, watched: 0 };
+      let step: RankedGoalVideo | null = null;
+      if (!snoozed.has(g.id)) {
+        step =
+          videos.find(
+            (v) =>
+              v.item.duration_s !== null && v.item.duration_s >= STEP_MIN_S && v.item.duration_s <= STEP_MAX_S &&
+              !taken.has(v.item.youtube_id) && !usedBy.has(`${g.id}:${v.item.youtube_id}`),
+          ) ?? null;
+        if (step) taken.add(step.item.youtube_id);
+      }
+      if (videos.length < 3) this.#findForGoal(userId, g, liked.map((f) => f.title));
+      const dto = (v: RankedGoalVideo) => ({ ...itemDto(v.item), why: stepReasons(v.item, v.sim, now, v.likedRel) });
       out.push({
         id: g.id,
         label: g.label,
         weight: g.weight,
         fromVideo: g.source_video_id !== null,
         snoozed: snoozed.has(g.id),
-        week: p,
-        step: step ? { ...itemDto(step), why: stepReasons(step, stepSim, now) } : null,
+        week: progress.get(g.id) ?? { started: 0, watched: 0 },
+        step: step ? dto(step) : null,
+        videos: diversify(videos.map((v) => v.item), GOAL_LIST).map((i) => dto(videos.find((v) => v.item === i)!)),
+        liked: liked.slice(0, 20).map((f) => ({ youtubeId: f.youtube_id, title: f.title })),
+        dislikedCount: disliked.length,
       });
     }
     return { configured: { embeddings: this.#embedder !== null, search: this.#youtube !== null }, goals: out };
+  }
+
+  /**
+   * 👍 / 👎 / zrušit u videa v cíli. 👍 se propíše i do feedu (víc podobných všude); 👎 jen
+   * u cíle (video může být zajímavé jinde). Po 2., 5. a 10. 👍 se dotazy na YouTube k cíli
+   * navrhnou znovu s 👍 videi jako příklady.
+   */
+  async rateGoalVideo(userId: string, goalId: string, itemId: string, rawValue: unknown) {
+    const value = rawValue === 'like' ? 1 : rawValue === 'dislike' ? -1 : rawValue === 'clear' ? 0 : null;
+    if (value === null) throw new FeedError('INVALID_VALUE', 'Hodnocení musí být like, dislike, nebo clear.');
+    const goal = (await this.#repo.goals(userId)).find((g) => g.id === goalId);
+    if (!goal) throw new FeedError('NOT_FOUND', 'Cíl neexistuje.', 404);
+    const item = await this.#repo.findItem(userId, itemId);
+    if (!item) throw new FeedError('NOT_FOUND', 'Video už ve feedu není.', 404);
+    if (!item.embedding) throw new FeedError('NOT_READY', 'Video se ještě zpracovává, zkus to za chvíli.', 409);
+    await this.#repo.setGoalFeedback(userId, goalId, { youtube_id: item.youtube_id, title: item.title, embedding: item.embedding }, value);
+    if (value === 1) {
+      await this.feedback(userId, itemId, 'like');
+      const likes = (await this.#repo.goalFeedback(userId)).filter((f) => f.goal_id === goalId && f.value === 1).length;
+      if (likes === 2 || likes === 5 || likes === 10) await this.#repo.deleteTopicQueriesFor(userId, goal.label);
+    }
+    return this.goals(userId);
+  }
+
+  /** „Najít další videa“: jedno hledání na YouTube k cíli (dotazy podle 👍 videí), hodinový limit. */
+  async searchGoal(userId: string, goalId: string) {
+    const youtube = this.#youtube;
+    const embedder = this.#requireEmbedder();
+    if (!youtube) throw new FeedError('YOUTUBE_NOT_CONFIGURED', 'Hledání potřebuje YOUTUBE_API_KEY v prostředí serveru.', 503);
+    const goal = (await this.#goalsWithEmbedding(userId)).find((g) => g.id === goalId);
+    if (!goal || !goal.embedding) throw new FeedError('NOT_FOUND', 'Cíl neexistuje.', 404);
+    const liked = (await this.#repo.goalFeedback(userId)).filter((f) => f.goal_id === goalId && f.value === 1).map((f) => f.title);
+    const result = await this.#searchTopic(userId, youtube, { label: goal.label, centroid: goal.embedding, examples: liked.slice(0, 8) });
+    if (result) {
+      await this.#embedMissing(userId, embedder);
+      await this.rescore(userId);
+    }
+    return {
+      searched: result,
+      note: result ? null : 'K tomuto cíli se hledalo před chvílí; další hledání půjde za hodinu.',
+      state: await this.goals(userId),
+    };
   }
 
   async stepAction(userId: string, goalId: string, body: unknown) {
@@ -528,12 +584,12 @@ export class FeedService {
   }
 
   /** Cíl bez krátkého videa: jedno hledání na YouTube na pozadí (hodinový limit hlídá #searchTopic). */
-  #findForGoal(userId: string, goal: LearningGoalRow): void {
+  #findForGoal(userId: string, goal: LearningGoalRow, examples: string[] = []): void {
     const youtube = this.#youtube;
     const embedder = this.#embedder;
     if (!youtube || !embedder || !goal.embedding || this.#goalSearches.has(goal.id)) return;
     this.#goalSearches.add(goal.id);
-    void this.#searchTopic(userId, youtube, { label: goal.label, centroid: goal.embedding, examples: [] })
+    void this.#searchTopic(userId, youtube, { label: goal.label, centroid: goal.embedding, examples: examples.slice(0, 8) })
       .then(async (result) => {
         if (!result) return;
         await this.#embedMissing(userId, embedder);
@@ -1030,9 +1086,14 @@ function parseGoalWeight(value: unknown): GoalWeight {
  * Proč právě tenhle krok, lidsky: jak sedí k cíli (stupeň, ne procenta – odpovídající videa
  * mají 0,72–0,79, procenta by byla skoro vždy ~100 %), délka, popularita, stáří, známý kanál.
  */
-export function stepReasons(item: FeedItemRow, sim: number, now: Date): string[] {
-  const out: string[] = [sim >= 0.76 ? 'přesně k cíli' : sim >= 0.72 ? 'dobře sedí k cíli' : 'souvisí s cílem'];
-  if (item.duration_s) out.push(`jen ${Math.max(1, Math.round(item.duration_s / 60))} min`);
+export function stepReasons(item: FeedItemRow, sim: number, now: Date, likedRel = 0): string[] {
+  const out: string[] = [];
+  if (sim >= STEP_MIN_SIM) out.push(sim >= 0.76 ? 'přesně k cíli' : sim >= 0.72 ? 'dobře sedí k cíli' : 'souvisí s cílem');
+  if (likedRel >= GOAL_LIKED_MIN) out.push('podobné videím, která tě zajímají');
+  if (item.duration_s) {
+    const min = Math.max(1, Math.round(item.duration_s / 60));
+    out.push(item.duration_s <= STEP_MAX_S ? `jen ${min} min` : `${min} min`);
+  }
   const views = item.view_count ?? 0;
   if (views >= 1_000_000) out.push('velmi populární');
   else if (views >= 100_000) out.push('populární');
@@ -1043,4 +1104,38 @@ export function stepReasons(item: FeedItemRow, sim: number, now: Date): string[]
   }
   if (item.reasons.some((r) => r.startsWith('Kanál') || r.includes('dokoukáváš'))) out.push('kanál, který sleduješ');
   return out;
+}
+
+export interface RankedGoalVideo {
+  item: FeedItemRow;
+  /** Podobnost k cíli jako dotazu. */
+  sim: number;
+  /** Blízkost k 👍 videím cíle (0–1). */
+  likedRel: number;
+  rank: number;
+}
+
+/**
+ * Videa k cíli: shoda s názvem cíle (dotaz) nebo blízkost k 👍; blízko 👎 (≥ 0,8) vypadne.
+ * Pořadí = shoda s cílem + 0,7 × blízkost k 👍 − blízkost k 👎 + 0,3 × skóre feedu.
+ */
+export function rankForGoal(
+  items: FeedItemRow[],
+  query: number[],
+  liked: Array<{ embedding: number[] }>,
+  disliked: Array<{ embedding: number[] }>,
+  mean: number[] | null,
+): RankedGoalVideo[] {
+  return items
+    .map((item) => {
+      const vec = item.embedding!;
+      const base = mean ? dot(vec, mean) : null;
+      const sim = dot(vec, query);
+      const likedRel = Math.max(0, ...liked.map((l) => closeness(vec, l.embedding, base)));
+      const dislikedRel = Math.max(0, ...disliked.map((d) => closeness(vec, d.embedding, base)));
+      return { item, sim, likedRel, dislikedRel, rank: goalMatch(sim) + 0.7 * likedRel - dislikedRel + 0.3 * item.score };
+    })
+    .filter((x) => (x.sim >= STEP_MIN_SIM || x.likedRel >= GOAL_LIKED_MIN) && x.dislikedRel < 0.8)
+    .sort((a, b) => b.rank - a.rank)
+    .map(({ item, sim, likedRel, rank }) => ({ item, sim, likedRel, rank }));
 }

@@ -561,7 +561,20 @@ export interface Goal {
   /** Za posledních 7 dní: puštěné kroky a kolik z nich opravdu zhlédnuto. */
   week: { started: number; watched: number };
   /** Krátké video (3–15 min) jako nejmenší krok k cíli; `why` = proč právě tohle. */
-  step: (FeedItem & { why: string[] }) | null;
+  step: GoalVideo | null;
+  /** Videa k cíli seřazená podle shody s cílem a tvých 👍/👎. */
+  videos: GoalVideo[];
+  /** Videa, která jsi u cíle označil 👍 (cíl podle nich hledá podobná). */
+  liked: Array<{ youtubeId: string; title: string }>;
+  dislikedCount: number;
+}
+
+export type GoalVideo = FeedItem & { why: string[] };
+
+export interface GoalSearchResult {
+  searched: { query: string; added: number } | null;
+  note: string | null;
+  state: GoalsState;
 }
 
 export interface GoalsState {

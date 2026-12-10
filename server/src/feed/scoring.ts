@@ -69,6 +69,16 @@ export const EXCESS_FULL = 0.12;
 
 export const WEIGHTS = { interest: 0.45, channel: 0.25, fresh: 0.15, quality: 0.15 } as const;
 
+/**
+ * Jak blízko je video jinému (ohodnocenému) videu: přebytek podobnosti nad průměrem sledování,
+ * velmi blízká videa (≥ 0,85, skoro stejné téma) vždy. 0–1.
+ */
+export function closeness(vec: number[], other: number[], base: number | null): number {
+  const sim = dot(vec, other);
+  const near = clamp01((sim - 0.85) / 0.1);
+  return base === null ? Math.max(relevance(sim), near) : Math.max(clamp01((sim - base) / (EXCESS_FULL * 1.5)), near);
+}
+
 /** Skóre kandidáta (0–~1,1) a 1–3 lidsky čitelné důvody. */
 export function scoreItem(
   item: Scorable,
@@ -113,18 +123,13 @@ export function scoreItem(
   let likedMatch = false;
   if (vec) {
     const base = ctx.mean ? dot(vec, ctx.mean) : null;
-    const closeness = (other: number[]) => {
-      const sim = dot(vec, other);
-      // Velmi blízká videa (téměř stejné téma) vždy; jinak přebytek nad průměrem.
-      const near = clamp01((sim - 0.85) / 0.1);
-      return base === null ? Math.max(relevance(sim), near) : Math.max(clamp01((sim - base) / (EXCESS_FULL * 1.5)), near);
-    };
-    const likedRel = Math.max(0, ...ctx.liked.map(closeness));
+    const near = (other: number[]) => closeness(vec, other, base);
+    const likedRel = Math.max(0, ...ctx.liked.map(near));
     if (likedRel > 0.7) {
       feedback += 0.12 * likedRel;
       likedMatch = true;
     }
-    const dislikedRel = Math.max(0, ...ctx.disliked.map(closeness));
+    const dislikedRel = Math.max(0, ...ctx.disliked.map(near));
     if (dislikedRel > 0.8) feedback -= 0.35 * dislikedRel;
   }
 

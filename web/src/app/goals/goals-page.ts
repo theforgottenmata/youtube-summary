@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { FormsModule } from '@angular/forms';
 import { ApiService, errorMessage } from '../core/api.service';
 import type { GoalsState, GoalWeight } from '../core/api.types';
-import { GoalStep, WEIGHT_LABEL } from './goal-step';
+import { WEIGHT_LABEL } from './goal-step';
+import { GoalVideos } from './goal-videos';
 
 /**
  * Cíle: čemu se chce uživatel věnovat víc, i když to zatím kvůli odkládání nesleduje.
@@ -10,15 +11,15 @@ import { GoalStep, WEIGHT_LABEL } from './goal-step';
  */
 @Component({
   selector: 'app-goals-page',
-  imports: [FormsModule, GoalStep],
+  imports: [FormsModule, GoalVideos],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <span class="eyebrow">Čemu se chceš věnovat</span>
     <h1>Cíle</h1>
     <p class="muted lead">
-      Napiš témata, kterým se chceš věnovat víc, i když se k nim zatím nedostáváš. Aplikace k nim hledá videa
-      a na stránce Dnes ti nabídne vždy jen jeden malý krok: krátké video do 15 minut. Tlačítkem
-      „Chci se tomu víc věnovat“ přidáš cíl i přímo u videa.
+      Napiš témata, kterým se chceš věnovat víc, i když se k nim zatím nedostáváš. U každého cíle uvidíš videa:
+      označ 👍 ta, která tě zajímají, a cíl se naučí hledat víc takových (i ve feedu Pro tebe), 👎 ty, které ne.
+      Na stránce Dnes pak dostaneš vždy jen jeden malý krok: krátké video do 15 minut.
     </p>
 
     <form class="add" (ngSubmit)="add()">
@@ -62,7 +63,7 @@ import { GoalStep, WEIGHT_LABEL } from './goal-step';
                   <button type="button" class="link" (click)="remove(g.id, g.label)" [disabled]="busy()">Odebrat</button>
                 </div>
               </header>
-              <app-goal-step [goal]="g" (changed)="state.set($event)" />
+              <app-goal-videos [goal]="g" [searchConfigured]="s.configured.search" (changed)="state.set($event)" />
             </li>
           }
         </ul>
