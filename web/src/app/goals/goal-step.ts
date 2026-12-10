@@ -35,8 +35,13 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
           @if (v.why.length > 0) {
             <p class="why small"><span class="why-label">Proč:</span> {{ v.why.join(' · ') }}</p>
           }
+          @if (v.previewReady) {
+            <p class="ready small">✓ Přehled je připravený – víš, o čem video je, a pustí se od důležitého.</p>
+          }
           <div class="buttons">
-            <a class="btn btn-primary" [routerLink]="['/preview', v.youtubeId]" [queryParams]="{ goal: goal().id }">Nejdřív si přečíst</a>
+            <a class="btn btn-primary" [routerLink]="['/preview', v.youtubeId]" [queryParams]="{ goal: goal().id }">
+              {{ v.previewReady ? 'Přečíst přehled' : 'Nejdřív si přečíst' }}
+            </a>
             <a class="btn" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="act('started')">Rovnou pustit</a>
             <button type="button" class="btn" (click)="act('skipped')" [disabled]="busy()">Jiné video</button>
             <button type="button" class="link small" (click)="act('snoozed')" [disabled]="busy()">Dnes ne</button>
@@ -63,6 +68,7 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
     .body p { margin: 0.125rem 0 0.375rem; }
     .why { color: var(--fg); }
     .why-label { color: var(--muted); }
+    .ready { color: var(--ok); }
     .buttons { margin-top: 0.5rem; }
     .buttons { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
     .btn { text-decoration: none; }

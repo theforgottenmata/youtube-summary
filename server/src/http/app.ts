@@ -694,11 +694,20 @@ export function createApp(options: AppOptions): Server {
     if (path === '/api/goals' || path.startsWith('/api/goals/')) {
       const feed = options.feed;
       if (!feed) throw new HttpError(503, 'FEED_NOT_CONFIGURED', 'Cíle potřebují feed (embeddingy).');
-      if (method === 'GET' && path === '/api/goals') return send(res, 200, await feed.goals(userId));
+      // Ke krokům se náhled připraví dopředu; u kroku je vidět, jestli je hotový.
+      const withPreviews = async <T extends { goals: Array<{ step: { youtubeId: string } | null }> }>(state: T) => {
+        const ids = state.goals.flatMap((g) => (g.step ? [g.step.youtubeId] : []));
+        const previews = options.previews;
+        if (!previews) return state;
+        previews.prefetch(userId, ids);
+        const ready = await previews.ready(ids);
+        return { ...state, goals: state.goals.map((g) => (g.step ? { ...g, step: { ...g.step, previewReady: ready.has(g.step.youtubeId) } } : g)) };
+      };
+      if (method === 'GET' && path === '/api/goals') return send(res, 200, await withPreviews(await feed.goals(userId)));
       if (method === 'POST' && path === '/api/goals') {
         const body = (await readJson(req)) as { label?: unknown; weight?: unknown; videoId?: unknown } | null;
         await feed.addGoal(userId, body?.label, { weight: body?.weight, videoId: body?.videoId });
-        return send(res, 200, await feed.goals(userId));
+        return send(res, 200, await withPreviews(await feed.goals(userId)));
       }
       if (method === 'GET' && path === '/api/goals/suggest') {
         const videoId = url.searchParams.get('videoId') ?? '';
@@ -709,22 +718,23 @@ export function createApp(options: AppOptions): Server {
         if (method === 'PATCH') {
           const body = (await readJson(req)) as { weight?: unknown } | null;
           await feed.setGoalWeight(userId, match[1]!, body?.weight);
-          return send(res, 200, await feed.goals(userId));
+          return send(res, 200, await withPreviews(await feed.goals(userId)));
         }
         if (method === 'DELETE') {
           await feed.deleteGoal(userId, match[1]!);
-          return send(res, 200, await feed.goals(userId));
+          return send(res, 200, await withPreviews(await feed.goals(userId)));
         }
       }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/goals/(${UUID})/videos/(${UUID})$`)))) {
         const body = (await readJson(req)) as { value?: unknown } | null;
-        return send(res, 200, await feed.rateGoalVideo(userId, match[1]!, match[2]!, body?.value));
+        return send(res, 200, await withPreviews(await feed.rateGoalVideo(userId, match[1]!, match[2]!, body?.value)));
       }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/goals/(${UUID})/search$`)))) {
-        return send(res, 200, await feed.searchGoal(userId, match[1]!));
+        const found = await feed.searchGoal(userId, match[1]!);
+        return send(res, 200, { ...found, state: await withPreviews(found.state) });
       }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/goals/(${UUID})/step$`)))) {
-        return send(res, 200, await feed.stepAction(userId, match[1]!, await readJson(req)));
+        return send(res, 200, await withPreviews(await feed.stepAction(userId, match[1]!, await readJson(req))));
       }
       throw new HttpError(404, 'NOT_FOUND', 'Neznámý endpoint.');
     }

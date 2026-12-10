@@ -26,6 +26,8 @@ export interface Config {
    * Videa k analýze si uživatel vybírá sám večer na stránce Dnes.
    */
   autoAnalyzeDailyLimit: number;
+  /** Max. náhledů připravených dopředu ke krokům k cílům za 24 h; 0 = jen na kliknutí. */
+  previewAutoDaily: number;
   /** Max. automatických shrnutí z řeči za 24 h (témata učení, popis nic neříká); 0 = vypnuto. */
   speechDailyLimit: number;
   /** Nejdelší video k automatické analýze (min); delší jen ručně. */
@@ -70,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     embeddingModel: embeddingModel(env['EMBEDDING_MODEL']),
     autoAnalyzeDailyLimit: nonNegativeInt(env['AUTO_ANALYZE_DAILY_LIMIT'], 0),
     speechDailyLimit: nonNegativeInt(env['SPEECH_DAILY_LIMIT'], 10),
+    previewAutoDaily: nonNegativeInt(env['PREVIEW_AUTO_DAILY'], 6),
     autoAnalyzeMaxMinutes: nonNegativeInt(env['AUTO_ANALYZE_MAX_MINUTES'], 45) || 45,
     syncIntervalMs: nonNegativeInt(env['SYNC_INTERVAL_MINUTES'], 10) * 60_000 || 10 * 60_000,
   };

@@ -193,6 +193,8 @@ Krok (`FeedService.goals`): aktivní položky feedu 3–15 min, nezhlédnuté, n
 
 `PreviewService` (`video_previews`, podle YouTube ID, sdílené): na kliknutí `generateContent` s YouTube URL, `fps 0,02`, `mediaResolution LOW` → `{summary, points[4–7] s časy, terms[0–5]}`; uloží se, další otevření nic nestojí; souběžná kliknutí sdílí jedno volání; nad 45 min jen s `confirm`; nečitelný výstup se neuloží (jde zkusit znovu). Metadata videa z feedu, jinak z knihovny.
 **[fakt, 10. 12. 2026]** „10 Use Cases for AI Agents“ (9 min): 11 s, 5 bodů s časy, 4 pojmy, věcně správně.
+v2 (`preview-v2`): navíc `main_start_s` a `skips` (intro/sponsor/offtopic/outro/filler); `cleanSkips` zahodí neplatné, sloučí překryvy a když by se přeskočilo > 50 % videa, nepřeskočí nic; začátek podstaty za půlkou videa = 0, uvnitř přeskakované části = její konec. Klient `SkipPlayer` (YouTube IFrame API) začne v `mainStartS` a každých 400 ms skočí za přeskakovanou část. Náhledy kroků se připravují dopředu (`prefetch` z odpovědí `/api/goals*`, `trigger = 'auto'`, strop `PREVIEW_AUTO_DAILY`). Náhledy v1 se při otevření vytvoří znovu.
+**[fakt]** „7 AI Terms You Need to Know“ (11 min): podstata od 0:26, přeskočit úvod 0:00–0:26 a pozvánku na konferenci 9:30–11:03 (~9 min obsahu).
 
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.

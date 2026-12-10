@@ -7,7 +7,7 @@ import { Repository } from '../src/db/repository.ts';
 import { GeminiClient } from '../src/gemini/client.ts';
 import { ImportService } from '../src/import/import-service.ts';
 import { createApp } from '../src/http/app.ts';
-import { parsePreview, PreviewService } from '../src/takeaways/preview-service.ts';
+import { cleanSkips, parsePreview, PreviewService } from '../src/takeaways/preview-service.ts';
 import { SPEECH_FPS } from '../src/takeaways/speech.ts';
 
 const USER = 'local';
@@ -19,6 +19,11 @@ const PREVIEW = {
     { text: 'Čas za koncem videa.', start_s: 99999 },
   ],
   terms: [{ term: 'RAG', explanation: 'Model si před odpovědí dohledá podklady.' }],
+  main_start_s: 20,
+  skips: [
+    { start_s: 0, end_s: 25, kind: 'intro', label: 'Úvod a pozdravy' },
+    { start_s: 300, end_s: 340, kind: 'sponsor', label: 'Sponzor' },
+  ],
 };
 
 function modelResponse(payload: unknown) {
@@ -55,10 +60,19 @@ async function feedItem(youtubeId: string, durationS: number) {
 }
 
 describe('náhled před puštěním', () => {
-  test('parsePreview: čas za koncem videa pryč, nesmysl = null', () => {
+  test('parsePreview: čas za koncem videa pryč, začátek podstaty mimo přeskakovanou část, nesmysl = null', () => {
     const out = parsePreview(PREVIEW, 600)!;
     assert.deepEqual(out.points.map((p) => p.start_s), [30, 200, null]);
+    assert.equal(out.main_start_s, 25, 'podstata nezačíná uvnitř úvodu, ale po něm');
+    assert.equal(parsePreview({ ...PREVIEW, main_start_s: 500 }, 600)!.main_start_s, 25, 'za půlkou videa = chyba → od začátku (po úvodu)');
     assert.equal(parsePreview({ summary: 'x' }, 600), null);
+  });
+
+  test('části k přeskočení: platné, seřazené, sloučené; víc než půlka videa = nic', () => {
+    const s = (start_s: number, end_s: number) => ({ start_s, end_s, kind: 'filler' as const, label: 'x' });
+    assert.deepEqual(cleanSkips([s(100, 130), s(0, 20), s(120, 150), s(50, 51), s(590, 700)], 600).map((x) => [x.start_s, x.end_s]),
+      [[0, 20], [100, 150], [590, 600]]);
+    assert.deepEqual(cleanSkips([s(0, 400)], 600), [], 'přeskočit 2/3 videa = chyba modelu');
   });
 
   test('z řeči videa jednou; druhé otevření a souběžné kliknutí nic neplatí', async () => {
@@ -74,6 +88,9 @@ describe('náhled před puštěním', () => {
     assert.equal(bodies.length, 1, 'dvojklik = jedno volání');
     assert.deepEqual(a, b);
     assert.equal(a.points[0]!.url, 'https://www.youtube.com/watch?v=AIAGENTS001&t=30s');
+    assert.equal(a.mainStartS, 25);
+    assert.equal(a.mainUrl, 'https://www.youtube.com/watch?v=AIAGENTS001&t=25s');
+    assert.deepEqual(a.skips.map((x) => [x.startS, x.endS, x.kind]), [[0, 25, 'intro'], [300, 340, 'sponsor']]);
     assert.equal(a.points[2]!.url, null);
     assert.deepEqual(bodies[0].contents[0].parts[0].videoMetadata, { fps: SPEECH_FPS });
     assert.equal(bodies[0].generationConfig.mediaResolution, 'MEDIA_RESOLUTION_LOW');
@@ -94,6 +111,21 @@ describe('náhled před puštěním', () => {
     assert.equal((await service.get(USER, 'LONGVIDEO01')).preview, null, 'nečitelné se neuloží, jde zkusit znovu');
     assert.ok(await service.create(USER, 'LONGVIDEO01', true));
     await assert.rejects(service.get(USER, 'x'), /Neplatné/);
+  });
+
+  test('dopředu: jen krátká videa, strop za 24 h, hotové se znovu nedělají', async () => {
+    await feedItem('STEPVIDEO01', 540);
+    await feedItem('STEPVIDEO02', 600);
+    await feedItem('STEPLONG001', 3 * 3600);
+    const { client, bodies } = fakeClient([modelResponse(PREVIEW), modelResponse(PREVIEW)]);
+    const service = new PreviewService({ db, client, autoDaily: 1 });
+    service.prefetch(USER, ['STEPLONG001', 'STEPVIDEO01', 'STEPVIDEO02']);
+    for (let i = 0; i < 50 && bodies.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(bodies.length, 1, 'dlouhé přeskočeno, strop 1');
+    assert.deepEqual([...(await service.ready(['STEPVIDEO01', 'STEPVIDEO02', 'STEPLONG001']))], ['STEPVIDEO01']);
+    const { rows } = await db.query<{ trigger: string }>(`select trigger from video_previews`);
+    assert.deepEqual(rows.map((r) => r.trigger), ['auto']);
   });
 
   test('HTTP: GET a POST /api/previews/:id', async () => {
