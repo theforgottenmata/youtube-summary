@@ -581,3 +581,29 @@ export interface GoalsState {
   configured: { embeddings: boolean; search: boolean };
   goals: Goal[];
 }
+
+export interface VideoPreview {
+  youtubeId: string;
+  summary: string;
+  points: Array<{ text: string; startS: number | null; url: string | null }>;
+  terms: Array<{ term: string; explanation: string }>;
+  createdAt: string;
+}
+
+export interface PreviewState {
+  configured: boolean;
+  video: {
+    youtubeId: string;
+    title: string | null;
+    channelName: string | null;
+    durationS: number | null;
+    viewCount: number | null;
+    publishedAt: string | null;
+    thumbnailUrl: string;
+    url: string;
+    known: boolean;
+  };
+  preview: VideoPreview | null;
+  needsConfirm: boolean;
+  estimatedTokens: number | null;
+}

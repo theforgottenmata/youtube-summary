@@ -189,6 +189,11 @@ Videa k cíli (`rankForGoal`): shoda s cílem jako dotazem ≥ 0,68 **nebo** bl�
 Krok (`FeedService.goals`): aktivní položky feedu 3–15 min, nezhlédnuté, ne puštěné ani přeskočené u cíle (`goal_step_events`), každé video jen k jednomu cíli; řazení `goalMatch + 0,3 × skóre`. Bez kroku → `#searchTopic` na pozadí (hodinový limit). Pokrok = puštěné kroky za 7 dní a z nich zhlédnuté (`watch_events` po puštění).
 **[fakt, 10. 12. 2026]** Skutečný feed: název jako dotaz – odpovídající videa 0,72–0,79, nesouvisející 0,57–0,60 (medián); jako dokument přebytek nad průměrem ~0 (AI cíle bez kroku i bez vlivu na feed).
 
+### 7f. Náhled před puštěním
+
+`PreviewService` (`video_previews`, podle YouTube ID, sdílené): na kliknutí `generateContent` s YouTube URL, `fps 0,02`, `mediaResolution LOW` → `{summary, points[4–7] s časy, terms[0–5]}`; uloží se, další otevření nic nestojí; souběžná kliknutí sdílí jedno volání; nad 45 min jen s `confirm`; nečitelný výstup se neuloží (jde zkusit znovu). Metadata videa z feedu, jinak z knihovny.
+**[fakt, 10. 12. 2026]** „10 Use Cases for AI Agents“ (9 min): 11 s, 5 bodů s časy, 4 pojmy, věcně správně.
+
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
 - Server bez přihlášení naslouchá jen na `127.0.0.1`.

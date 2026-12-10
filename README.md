@@ -100,6 +100,8 @@ Stránka **Cíle** je pro témata, kterým se chceš věnovat, i když se k nim 
 
 U každého cíle je **seznam videí** (z feedu a z hledání na YouTube) s důvodem, proč k cíli patří. **👍 Zajímá mě** naučí cíl hledat víc takových – podobná videa půjdou nahoru i bez cíle v názvu a 👍 se propíše i do feedu Pro tebe; **👎 Nezajímá** podobná videa od cíle odsune. **Najít další videa** spustí hledání na YouTube (dotazy se po 2., 5. a 10. 👍 navrhnou znovu podle 👍 videí; nejvýš jednou za hodinu na cíl).
 
+**Nejdřív si přečíst:** u videa k cíli (v seznamu i u kroku na Dnes) otevře stránku s přehledem – o čem video je, hlavní body s časy (klik pustí video od toho místa) a pojmy – a teprve pak **Pustit video**. Přehled připraví model z řeči videa až na kliknutí (~2 tis. tokenů za minutu, 10–30 s) a uloží ho; u videí nad 45 minut se nejdřív zeptá. Puštění z přehledu se započítá jako krok k cíli.
+
 Proti odkládání: nahoře na stránce **Dnes** je **jen jeden krok** – krátké video (3–15 min) k nejdůležitějšímu cíli, které jsi ještě neviděl. **Pustit** ho otevře na YouTube, **Jiné video** nabídne další, **Dnes ne** cíl do zítřka odloží. Na stránce Cíle vidíš, kolik kroků jsi za týden udělal a kolik dokoukal (podle rozšíření). Když k cíli ve feedu žádné krátké video není, server ho na pozadí dohledá (nejvýš jednou za hodinu na cíl, 100 jednotek kvóty YouTube).
 
 ## Připomeň si a vyzkoušej

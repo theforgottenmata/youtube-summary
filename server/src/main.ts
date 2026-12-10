@@ -22,6 +22,7 @@ import { NotesService } from './notes/notes-service.ts';
 import { LearnRepository } from './learn/learn-repository.ts';
 import { LearnService } from './learn/learn-service.ts';
 import { TakeawayService } from './takeaways/takeaway-service.ts';
+import { PreviewService } from './takeaways/preview-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
 import { AutoAnalysisPolicy } from './live/auto-policy.ts';
@@ -187,6 +188,8 @@ const server = createApp({
   sync,
   search,
   learn,
+  // Náhled před puštěním: z řeči videa, až na kliknutí (~2 tis. tokenů za minutu).
+  previews: new PreviewService({ db, client: analyzer instanceof GeminiClient ? analyzer : null }),
   // Věta z popisu ke každému zhlédnutému videu: jedno textové volání na 15 videí.
   takeaways: new TakeawayService({
     db,

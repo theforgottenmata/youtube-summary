@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { ago, hideImage, views } from '../core/format';
 import type { Goal, GoalsState, GoalVideo } from '../core/api.types';
@@ -10,7 +11,7 @@ import type { Goal, GoalsState, GoalVideo } from '../core/api.types';
  */
 @Component({
   selector: 'app-goal-videos',
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (goal().videos.length > 0) {
@@ -22,7 +23,7 @@ import type { Goal, GoalsState, GoalVideo } from '../core/api.types';
               @if (v.durationS) { <span class="len">{{ minutes(v.durationS) }} min</span> }
             </a>
             <div class="body">
-              <a class="title" [href]="v.url" target="_blank" rel="noopener noreferrer">{{ v.title }}</a>
+              <a class="title" [routerLink]="['/preview', v.youtubeId]" [queryParams]="{ goal: goal().id }">{{ v.title }}</a>
               <p class="muted small meta">
                 {{ v.channelName ?? '' }}
                 @if (v.viewCount !== null) { · {{ views(v.viewCount) }} zhlédnutí }
@@ -31,6 +32,7 @@ import type { Goal, GoalsState, GoalVideo } from '../core/api.types';
               @if (v.why.length > 0) { <p class="why small">{{ v.why.join(' · ') }}</p> }
             </div>
             <div class="rate">
+              <a class="link small" [routerLink]="['/preview', v.youtubeId]" [queryParams]="{ goal: goal().id }">Přečíst, o čem je</a>
               <button type="button" class="btn small-btn" (click)="rate(v, 'like')" [disabled]="busy()" title="Zajímá mě – víc takových">👍 Zajímá mě</button>
               <button type="button" class="link small" (click)="rate(v, 'dislike')" [disabled]="busy()" title="Takové k tomuto cíli ne">👎 Nezajímá</button>
             </div>

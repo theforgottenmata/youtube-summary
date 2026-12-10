@@ -23,6 +23,7 @@ import type {
   ActionItem,
   ActionStatus,
   GoalSearchResult,
+  PreviewState,
   GoalWeight,
   GoalsState,
   LearnState,
@@ -152,6 +153,14 @@ export class ApiService {
 
   feedSettings(): Promise<FeedSettings> {
     return firstValueFrom(this.#http.get<FeedSettings>('/api/feed/settings'));
+  }
+
+  preview(youtubeId: string): Promise<PreviewState> {
+    return firstValueFrom(this.#http.get<PreviewState>(`/api/previews/${encodeURIComponent(youtubeId)}`));
+  }
+
+  createPreview(youtubeId: string, confirm = false): Promise<PreviewState> {
+    return firstValueFrom(this.#http.post<PreviewState>(`/api/previews/${encodeURIComponent(youtubeId)}`, { confirm }));
   }
 
   goals(): Promise<GoalsState> {
