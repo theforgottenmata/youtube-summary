@@ -22,6 +22,7 @@ import type {
   SegmentCorrection,
   NoveltyResponse,
   SimilarResponse,
+  TodayResponse,
   VideoDetail,
 } from './api.types';
 
@@ -57,6 +58,10 @@ export class ApiService {
 
   video(id: string): Promise<VideoDetail> {
     return firstValueFrom(this.#http.get<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`));
+  }
+
+  today(hours = 24): Promise<TodayResponse> {
+    return firstValueFrom(this.#http.get<TodayResponse>(`/api/today?hours=${hours}`));
   }
 
   novelty(id: string): Promise<NoveltyResponse> {

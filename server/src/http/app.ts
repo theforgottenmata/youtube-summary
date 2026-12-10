@@ -671,6 +671,27 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if (method === 'GET' && path === '/api/today') {
+      const hours = Math.min(168, Math.max(1, Number(url.searchParams.get('hours')) || 24));
+      const rows = await repository.recentWatches(userId, hours);
+      const items = await Promise.all(
+        rows.map(async (r) => ({
+          videoId: r.video_id,
+          youtubeId: r.youtube_id,
+          title: r.title,
+          channelName: r.channel_name,
+          thumbnailUrl: r.thumbnail_url ?? thumbnailUrl(r.youtube_id),
+          lastWatchedAt: r.last_watched_at,
+          watchCount: r.watch_count,
+          analyzed: r.analyzed,
+          lastRunStatus: r.last_run_status,
+          topic: r.topic_id ? { id: r.topic_id, label: r.topic_label, kind: r.topic_kind, analyzedVideos: r.analyzed_in_topic ?? 0 } : null,
+          novelty: r.analyzed ? ((await search.novelty(userId, r.video_id))?.summary ?? null) : null,
+        })),
+      );
+      return send(res, 200, { hours, analyzerConfigured: service.analyzerConfigured, items });
+    }
+
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/novelty$`)))) {
       await service.getVideoDetail(userId, match[1]!); // 404 pro video mimo knihovnu
       const result = await search.novelty(userId, match[1]!);

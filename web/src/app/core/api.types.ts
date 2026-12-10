@@ -190,6 +190,27 @@ export interface NoveltyResponse {
   segments: SegmentNovelty[];
 }
 
+export interface TodayItem {
+  videoId: string;
+  youtubeId: string;
+  title: string | null;
+  channelName: string | null;
+  thumbnailUrl: string;
+  lastWatchedAt: string;
+  watchCount: number;
+  analyzed: boolean;
+  lastRunStatus: 'queued' | 'running' | 'succeeded' | 'failed' | null;
+  /** Téma z Přehledu a kolik jiných analyzovaných videí v něm už máš. */
+  topic: { id: string; label: string | null; kind: 'learn' | 'fun' | null; analyzedVideos: number } | null;
+  novelty: NoveltyResponse['summary'];
+}
+
+export interface TodayResponse {
+  hours: number;
+  analyzerConfigured: boolean;
+  items: TodayItem[];
+}
+
 export interface ApiConfig {
   analyzerConfigured: boolean;
   model: string | null;

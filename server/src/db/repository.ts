@@ -185,6 +185,23 @@ const EMBEDDING_TABLE: Record<SegmentEmbeddingKind, string> = {
   insight: 'segment_insight_embeddings',
 };
 
+export interface RecentWatchRow {
+  video_id: string;
+  youtube_id: string;
+  title: string | null;
+  channel_name: string | null;
+  thumbnail_url: string | null;
+  last_watched_at: Date;
+  watch_count: number;
+  analyzed: boolean;
+  last_run_status: RunStatus | null;
+  topic_id: string | null;
+  topic_label: string | null;
+  topic_kind: 'learn' | 'fun' | null;
+  /** Jiná analyzovaná videa ve stejném tématu Přehledu. */
+  analyzed_in_topic: number | null;
+}
+
 export interface SegmentNoveltyRow {
   segment_id: string;
   start_s: number;
@@ -964,6 +981,48 @@ export class Repository {
         order by b.similarity desc
         limit $4`,
       [userId, videoId, model, limit],
+    );
+    return rows;
+  }
+
+  /**
+   * Videa zhlédnutá za posledních `hours` hodin (bez YouTube Music), nejnovější první, s tématem
+   * z aktuálního Přehledu a počtem jiných analyzovaných videí v tom tématu (kolik k tomu už máš).
+   */
+  async recentWatches(userId: string, hours: number): Promise<RecentWatchRow[]> {
+    const { rows } = await this.db.query<RecentWatchRow>(
+      `with profile as (
+         select id from overview_profiles where user_id = $1 order by created_at desc limit 1
+       ),
+       recent as (
+         select we.video_id, max(we.watched_at) as last_watched_at, count(*)::int as watch_count
+           from watch_events we
+          where we.user_id = $1 and we.watched_at >= now() - make_interval(hours => $2)
+            and coalesce(we.product, 'YouTube') <> 'YouTube Music'
+          group by we.video_id
+       )
+       select v.id as video_id, v.youtube_id, v.title, v.channel_name, v.thumbnail_url,
+              r.last_watched_at, r.watch_count,
+              (v.current_analysis_run_id is not null) as analyzed,
+              (select ar.status from analysis_runs ar where ar.video_id = v.id order by ar.created_at desc limit 1) as last_run_status,
+              t.id as topic_id, t.label as topic_label, t.kind as topic_kind,
+              (select count(*)::int
+                 from overview_topic_videos otv2
+                 join videos v2 on v2.id = otv2.video_id and v2.current_analysis_run_id is not null
+                 join library_items li2 on li2.video_id = v2.id and li2.user_id = $1
+                where otv2.topic_id = t.id and v2.id <> v.id) as analyzed_in_topic
+         from recent r
+         join videos v on v.id = r.video_id
+         left join lateral (
+           select ot.id, ot.label, ot.kind
+             from overview_topic_videos otv
+             join overview_topics ot on ot.id = otv.topic_id and ot.profile_id = (select id from profile)
+            where otv.video_id = v.id
+            order by otv.similarity desc
+            limit 1
+         ) t on true
+        order by r.last_watched_at desc`,
+      [userId, hours],
     );
     return rows;
   }

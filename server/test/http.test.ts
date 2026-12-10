@@ -120,3 +120,35 @@ test('připojení Google bez konfigurace: stav říká „nenastaveno“, connec
   assert.equal(connect.status, 503);
   assert.equal(connect.body.error.code, 'GOOGLE_NOT_CONFIGURED');
 });
+
+test('večerní výběr: videa zhlédnutá za posledních 24 h, nejnovější první, stav analýzy', async () => {
+  const created = await post('/api/imports', { url: 'https://youtu.be/TODAYVIDEO1' });
+  await service.whenIdle();
+  const other = await post('/api/imports', { url: 'https://youtu.be/TODAYVIDEO2' });
+  await service.whenIdle();
+  await db.query(`update analysis_runs set status = 'failed' where video_id = $1`, [other.body.video.id]);
+  await db.query(`update videos set current_analysis_run_id = null where id = $1`, [other.body.video.id]);
+  await db.query(
+    `insert into watch_events (user_id, video_id, watched_at, product) values
+       ('local', $1, now() - interval '2 hours', 'YouTube'),
+       ('local', $1, now() - interval '30 hours', 'YouTube'),
+       ('local', $2, now() - interval '1 hour', 'YouTube'),
+       ('local', $2, now() - interval '50 minutes', 'YouTube Music')`,
+    [created.body.video.id, other.body.video.id],
+  );
+
+  const today = await api('/api/today');
+  assert.equal(today.status, 200);
+  assert.deepEqual(today.body.items.map((i: any) => i.youtubeId), ['TODAYVIDEO2', 'TODAYVIDEO1'], 'nejnovější první');
+  const [second, first] = today.body.items;
+  assert.equal(second.analyzed, false);
+  assert.equal(second.lastRunStatus, 'failed');
+  assert.equal(second.watchCount, 1, 'YouTube Music se nepočítá');
+  assert.equal(first.analyzed, true);
+  assert.equal(first.watchCount, 1, 'zhlédnutí před 30 h je mimo okno');
+  assert.equal(first.topic, null, 'bez Přehledu není téma');
+  assert.equal(first.novelty, null, 'bez embedderu novost není');
+
+  const week = await api('/api/today?hours=48');
+  assert.equal(week.body.items.find((i: any) => i.youtubeId === 'TODAYVIDEO1').watchCount, 2);
+});

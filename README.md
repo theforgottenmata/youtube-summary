@@ -90,6 +90,10 @@ V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, 
 
 **Doplnit znalosti** analyzuje 1–5 zhlédnutých, ale neanalyzovaných videí tématu (nejdřív ta, ke kterým ses vracel). Spustí se jen kliknutím a předem ukáže odhad tokenů podle tvých dosavadních analýz.
 
+## Dnes: večerní výběr
+
+Stránka **Dnes** ukáže videa zhlédnutá za posledních 24 h (nebo 3 dny / týden), nejnovější první, bez YouTube Music. U každého je téma z Přehledu a kolik rozborů k němu už máš, u analyzovaných souhrn, kolik z videa bylo pro tebe nové. Zaškrtneš videa, ze kterých si chceš něco odnést, a **Analyzovat do hloubky** je pošle do plné analýzy (snímek po vteřině). Videa sem přidává rozšíření prohlížeče (v1 jen počítač).
+
 ## Co je pro tebe nové
 
 Detail analyzovaného videa ukazuje u každého segmentu, jestli je pro tebe **nový**, **rozšiřuje** téma, které znáš, nebo ho **už znáš**, a odkud (odkaz na místo v dřív viděném videu). Nad segmenty je souhrn („Většina je pro tebe nová“ / „Část je nová“ / „Většinu už znáš“). Porovnává se jen s videi, která jsi viděl dřív, takže starší video „nezestárne“. Podklad jsou embeddingy samotných poznatků (bez názvu videa a popisu obrazu); počítají se samy spolu s ostatními embeddingy.
