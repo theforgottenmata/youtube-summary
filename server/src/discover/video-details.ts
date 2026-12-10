@@ -117,6 +117,8 @@ export class VideoDetailsFetcher {
             tags,
             description: v.description,
             summary: detailsSummary({ categoryId: v.categoryId ?? null, tags, description: v.description }),
+            // 0 = YouTube délku neuvedl (přenos, premiéra); null by vedlo k opakovanému stahování.
+            durationS: v.durationS ?? 0,
           };
         }),
       );

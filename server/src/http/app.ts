@@ -713,7 +713,17 @@ export function createApp(options: AppOptions): Server {
           lastRunStatus: r.last_run_status,
           topic: r.topic_id ? { id: r.topic_id, label: r.topic_label, kind: r.topic_kind, analyzedVideos: r.analyzed_in_topic ?? 0 } : null,
           novelty: r.analyzed ? ((await search.novelty(userId, r.video_id))?.summary ?? null) : null,
-          takeaway: r.takeaway_done ? { text: r.takeaway } : null,
+          takeaway: r.takeaway_done
+            ? {
+                text: r.takeaway,
+                source: r.takeaway_source,
+                points: r.takeaway_points.map((p) => ({
+                  text: p.text,
+                  startS: p.start_s,
+                  url: p.start_s != null ? timestampUrl(r.youtube_id, p.start_s) : null,
+                })),
+              }
+            : null,
         })),
       );
       return send(res, 200, { hours, analyzerConfigured: service.analyzerConfigured, musicSkipped, takeawaysPending, items });

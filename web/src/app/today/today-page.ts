@@ -3,7 +3,7 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
-import { hideImage } from '../core/format';
+import { formatTime, hideImage } from '../core/format';
 import type { TodayItem } from '../core/api.types';
 import { LearnPanel } from './learn-panel';
 
@@ -78,7 +78,23 @@ const WINDOWS = [
                 {{ item.channelName ?? 'Neznámý autor' }} · {{ item.lastWatchedAt | date: 'd. M. H:mm' }}@if (item.watchCount > 1) { ({{ item.watchCount }}×) }
               </span>
               @if (item.takeaway?.text; as t) {
-                <span class="takeaway" title="Podle popisu videa na YouTube, ne z analýzy">{{ t }}</span>
+                @if (item.takeaway!.source === 'speech') {
+                  <span class="takeaway speech">
+                    <span class="src">z řeči</span> {{ t }}
+                    @if (item.takeaway!.points.length > 0) {
+                      <details class="points">
+                        <summary>Hlavní myšlenky ({{ item.takeaway!.points.length }})</summary>
+                        <ul>
+                          @for (p of item.takeaway!.points; track $index) {
+                            <li>{{ p.text }} @if (p.url) { <a class="mono" [href]="p.url" target="_blank" rel="noopener noreferrer">▶ {{ time(p.startS!) }}</a> }</li>
+                          }
+                        </ul>
+                      </details>
+                    }
+                  </span>
+                } @else {
+                  <span class="takeaway" title="Podle popisu videa na YouTube, ne z analýzy">{{ t }}</span>
+                }
               } @else if (item.takeaway) {
                 <span class="takeaway none small">Popis nic konkrétního neříká</span>
               } @else if (takeawaysPending() > 0) {
@@ -149,6 +165,13 @@ const WINDOWS = [
     .hint { color: var(--muted); }
     .takeaway { font-size: 0.875rem; line-height: 1.4; margin: 0.125rem 0; padding-left: 0.625rem; border-left: 2px solid var(--accent); }
     .takeaway.none { color: var(--muted); border-left-color: var(--border); }
+    .takeaway.speech { border-left-color: var(--ok); }
+    .src { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; color: var(--ok); margin-right: 0.25rem; }
+    .points { margin-top: 0.25rem; font-size: 0.8125rem; }
+    .points summary { cursor: pointer; color: var(--muted); }
+    .points ul { margin: 0.25rem 0 0; padding-left: 1.125rem; display: grid; gap: 0.125rem; }
+    .points a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+    .points a:hover { color: var(--accent); }
     .tag { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); margin-left: 0.25rem; }
     .nv { font-weight: 600; }
     .nv.lvl-high { color: var(--ok); }
@@ -183,6 +206,7 @@ export class TodayPage {
   protected readonly selectable = computed(() => (this.items() ?? []).filter((i) => this.canSelect(i)));
   protected readonly noveltyLabel = { high: 'Většina pro tebe nová', some: 'Část pro tebe nová', low: 'Většinu už znáš' } as const;
   protected readonly hideImage = hideImage;
+  protected readonly time = formatTime;
 
   #timer: ReturnType<typeof setTimeout> | null = null;
 

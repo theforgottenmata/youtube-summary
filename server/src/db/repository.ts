@@ -209,6 +209,9 @@ export interface RecentWatchRow {
   /** Přínos z popisu; null = zatím není, nebo popis nic neříká (viz `takeaway_done`). */
   takeaway: string | null;
   takeaway_done: boolean;
+  takeaway_source: 'description' | 'speech' | null;
+  /** Hlavní myšlenky (jen u přínosu z řeči). */
+  takeaway_points: Array<{ text: string; start_s: number | null }>;
 }
 
 export interface SegmentNoveltyRow {
@@ -1025,6 +1028,7 @@ export class Repository {
               (select ar.status from analysis_runs ar where ar.video_id = v.id order by ar.created_at desc limit 1) as last_run_status,
               t.id as topic_id, t.label as topic_label, t.kind as topic_kind,
               tk.text as takeaway, (tk.video_id is not null) as takeaway_done,
+              tk.source as takeaway_source, coalesce(tk.points, '[]'::jsonb) as takeaway_points,
               (select count(*)::int
                  from overview_topic_videos otv2
                  join videos v2 on v2.id = otv2.video_id and v2.current_analysis_run_id is not null

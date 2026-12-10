@@ -192,6 +192,9 @@ const server = createApp({
     db,
     client: analyzer instanceof GeminiClient ? analyzer : null,
     prepare: async () => videoDetails?.runOnce(),
+    // Z řeči jen u témat učení, kde popis nic neříká (~2 tis. tokenů za minutu videa).
+    speechDailyLimit: config.speechDailyLimit,
+    speechMaxMinutes: config.autoAnalyzeMaxMinutes,
     log: (message, details) => console.log(`[z popisu] ${message}`, details ? JSON.stringify(details) : ''),
   }),
   live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit, policy: autoPolicy }),

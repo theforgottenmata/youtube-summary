@@ -5,6 +5,7 @@ import { openDatabase } from '../src/db/database.ts';
 import { Repository } from '../src/db/repository.ts';
 import { GeminiClient } from '../src/gemini/client.ts';
 import { parseTakeaways, TakeawayService } from '../src/takeaways/takeaway-service.ts';
+import { parseSpeech, SPEECH_FPS } from '../src/takeaways/speech.ts';
 
 const USER = 'local';
 
@@ -33,11 +34,11 @@ after(async () => {
   await db.close();
 });
 beforeEach(async () => {
-  await db.exec('truncate videos, library_items, watch_events, video_details, video_takeaways cascade');
+  await db.exec('truncate videos, library_items, watch_events, video_details, video_takeaways, overview_profiles cascade');
 });
 
 /** Zhlédnuté video s popisem z YouTube. */
-async function watched(youtubeId: string, title: string, description: string | null, opts: { category?: string; product?: string; details?: boolean } = {}) {
+async function watched(youtubeId: string, title: string, description: string | null, opts: { category?: string; product?: string; details?: boolean; durationS?: number } = {}) {
   const { rows } = await db.query<{ id: string }>(
     `insert into videos (youtube_id, source_url, title) values ($1, $2, $3) returning id`,
     [youtubeId, `https://www.youtube.com/watch?v=${youtubeId}`, title],
@@ -48,8 +49,8 @@ async function watched(youtubeId: string, title: string, description: string | n
     USER, id, opts.product ?? 'YouTube',
   ]);
   if (opts.details !== false) {
-    await db.query(`insert into video_details (video_id, available, category_id, description) values ($1, true, $2, $3)`, [
-      id, opts.category ?? '17', description,
+    await db.query(`insert into video_details (video_id, available, category_id, description, duration_s) values ($1, true, $2, $3, $4)`, [
+      id, opts.category ?? '17', description, opts.durationS ?? 600,
     ]);
   }
   return id;
@@ -111,5 +112,98 @@ describe('přínos z popisu', () => {
     const service = new TakeawayService({ db, client: null });
     assert.equal(await service.pending(USER, 1), 0);
     assert.equal(await service.fill(USER, 1), 0);
+  });
+});
+
+/** Přehled s jedním tématem učení a jedním zábavy; videa se přiřadí podle `kinds`. */
+async function topics(kinds: Record<string, 'learn' | 'fun'>) {
+  const { rows } = await db.query<{ id: string }>(
+    `insert into overview_profiles (user_id, model, videos_used, watches_used, labeled_by) values ($1, 'm', 1, 1, 'test') returning id`,
+    [USER],
+  );
+  const zero = `[${new Array(768).fill(0).join(',')}]`;
+  const ids: Record<string, string> = {};
+  for (const kind of ['learn', 'fun'] as const) {
+    const t = await db.query<{ id: string }>(
+      `insert into overview_topics (profile_id, position, label, video_count, watch_count, share, trend, monthly, channels, centroid, example_video_ids, kind)
+       values ($1, 0, $2, 1, 1, 0.5, 'steady', '{}', '[]', $3, '[]', $2) returning id`,
+      [rows[0]!.id, kind, zero],
+    );
+    ids[kind] = t.rows[0]!.id;
+  }
+  for (const [videoId, kind] of Object.entries(kinds)) {
+    await db.query(`insert into overview_topic_videos (topic_id, video_id, similarity) values ($1, $2, 0.9)`, [ids[kind], videoId]);
+  }
+}
+
+describe('přínos z řeči', () => {
+  test('parseSpeech: prázdná věta = nic, časy za koncem videa pryč, max. 3 myšlenky', () => {
+    const out = parseSpeech({ takeaway: '  Škorpion ztlumí švih zpevněním lopatek. ', points: [
+      { text: 'Lopatky dolů', start_s: 60 }, { text: 'Čas za koncem', start_s: 9999 }, { text: 'Třetí bod', start_s: 1 }, { text: 'Čtvrtý bod' },
+    ] }, 600)!;
+    assert.equal(out.text, 'Škorpion ztlumí švih zpevněním lopatek.');
+    assert.deepEqual(out.points.map((p) => p.start_s), [60, null, 1]);
+    assert.deepEqual(parseSpeech({ takeaway: '', points: [] }, 600), { text: null, points: [] });
+    assert.equal(parseSpeech({ x: 1 }, 600), null);
+  });
+
+  test('jen učení, prázdný popis, neanalyzované, 3–45 min; řeč skoro bez obrazu; denní strop', async () => {
+    const learnEmpty = await watched('LEARNEMPTY1', 'Why Don\'t More Climbers Use This', 'Get my course: ');
+    const learnEmpty2 = await watched('LEARNEMPTY2', 'These 3 Things', 'Links:');
+    const learnLong = await watched('LEARNLONG01', 'Dlouhý podcast', 'Patreon:', { durationS: 3 * 3600 });
+    const learnShort = await watched('LEARNSHORT1', 'Krátké', 'Merch:', { durationS: 60 });
+    const funEmpty = await watched('FUNEMPTY001', 'League clip', 'Twitch:');
+    const learnGood = await watched('LEARNGOOD01', 'Hangboard', 'Trénink prstů: 7 s visy, 3 min pauza.');
+    await topics({ [learnEmpty]: 'learn', [learnEmpty2]: 'learn', [learnLong]: 'learn', [learnShort]: 'learn', [funEmpty]: 'fun', [learnGood]: 'learn' });
+
+    // Popis: všechna videa v jedné dávce (podle názvu); jen Hangboard má větu.
+    const descriptions = modelResponse({ items: [{ index: 2, takeaway: 'Na hangboardu stačí 7 s visy se 3 min pauzou.' }] });
+    const speech = modelResponse({ takeaway: 'Škorpion ztlumí švih zpevněním lopatek.', points: [{ text: 'Lopatky dolů', start_s: 60 }] });
+    const { client, bodies } = fakeClient([descriptions, speech]);
+    const service = new TakeawayService({ db, client, speechDailyLimit: 1, speechMaxMinutes: 45 });
+    await service.fill(USER, 1);
+    assert.equal(await service.pending(USER, 1), 1, 'z řeči čekají 2 videa, strop je 1');
+    assert.equal(await service.fillSpeech(USER, 1), 1);
+    assert.equal(await service.fillSpeech(USER, 1), 0, 'strop 1 za 24 h');
+
+    assert.equal(bodies.length, 2);
+    const parts = bodies[1].contents[0].parts;
+    assert.deepEqual(parts[0].videoMetadata, { fps: SPEECH_FPS });
+    assert.equal(bodies[1].generationConfig.mediaResolution, 'MEDIA_RESOLUTION_LOW');
+    assert.match(parts[0].fileData.fileUri, /LEARNEMPTY[12]/, 'jen učení s prázdným popisem v limitu délky');
+
+    const { rows } = await repo.recentWatches(USER, 24);
+    const spoken = rows.find((r) => r.takeaway_source === 'speech')!;
+    assert.equal(spoken.takeaway, 'Škorpion ztlumí švih zpevněním lopatek.');
+    assert.deepEqual(spoken.takeaway_points, [{ text: 'Lopatky dolů', start_s: 60 }]);
+
+    // Popis se znovu nepočítá přes shrnutí z řeči (jiná verze zadání).
+    assert.equal(await service.fill(USER, 1), 0);
+  });
+
+  test('video, které model nezpracuje (400), se uloží bez věty; výpadek (503) se zkusí příště', async () => {
+    const id = await watched('LEARNEMPTY1', 'Lezení', 'Links:');
+    await topics({ [id]: 'learn' });
+    await db.query(`insert into video_takeaways (video_id, text, input_hash, model, prompt_version) values ($1, null, 'h', 'm', 'takeaway-description-v2')`, [id]);
+
+    const down = new GeminiClient({ apiKey: 'k', model: 'g', fetchImpl: (async () => new Response('{}', { status: 503 })) as typeof fetch });
+    await assert.rejects(new TakeawayService({ db, client: down, speechDailyLimit: 5 }).fillSpeech(USER, 1));
+    const still = await db.query<{ source: string }>(`select source from video_takeaways where video_id = $1`, [id]);
+    assert.equal(still.rows[0]!.source, 'description', 'po výpadku se nic neuloží');
+
+    const refused = new GeminiClient({
+      apiKey: 'k', model: 'g',
+      fetchImpl: (async () => Response.json({ error: { code: 400, status: 'INVALID_ARGUMENT', message: 'Video nelze zpracovat' } }, { status: 400 })) as typeof fetch,
+    });
+    assert.equal(await new TakeawayService({ db, client: refused, speechDailyLimit: 5 }).fillSpeech(USER, 1), 1);
+    const saved = await db.query<{ source: string; text: string | null }>(`select source, text from video_takeaways where video_id = $1`, [id]);
+    assert.deepEqual(saved.rows[0], { source: 'speech', text: null });
+  });
+
+  test('vypnuto (strop 0) nic nevolá', async () => {
+    const id = await watched('LEARNEMPTY1', 'Lezení', 'Links:');
+    await topics({ [id]: 'learn' });
+    const service = new TakeawayService({ db, client: fakeClient([]).client, speechDailyLimit: 0 });
+    assert.equal(await service.fillSpeech(USER, 1), 0);
   });
 });

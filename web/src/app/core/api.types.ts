@@ -204,7 +204,12 @@ export interface TodayItem {
   topic: { id: string; label: string | null; kind: 'learn' | 'fun' | null; analyzedVideos: number } | null;
   novelty: NoveltyResponse['summary'];
   /** Věta z popisu na YouTube; `text: null` = popis nic konkrétního neříká; null = zatím nevznikla. */
-  takeaway: { text: string | null } | null;
+  takeaway: {
+    text: string | null;
+    /** description = z popisu na YouTube; speech = z řeči videa (témata učení s prázdným popisem). */
+    source: 'description' | 'speech' | null;
+    points: Array<{ text: string; startS: number | null; url: string | null }>;
+  } | null;
 }
 
 export interface TodayResponse {
