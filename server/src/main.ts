@@ -189,7 +189,12 @@ const server = createApp({
   search,
   learn,
   // Náhled před puštěním: z řeči videa, až na kliknutí (~2 tis. tokenů za minutu).
-  previews: new PreviewService({ db, client: analyzer instanceof GeminiClient ? analyzer : null }),
+  previews: new PreviewService({
+    db,
+    client: analyzer instanceof GeminiClient ? analyzer : null,
+    autoDaily: config.previewAutoDaily,
+    log: (message, details) => console.log(`[náhled] ${message}`, details ? JSON.stringify(details) : ''),
+  }),
   // Věta z popisu ke každému zhlédnutému videu: jedno textové volání na 15 videí.
   takeaways: new TakeawayService({
     db,

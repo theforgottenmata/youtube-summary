@@ -3,6 +3,7 @@ import { DatePipe, Location } from '@angular/common';
 import { ApiService, errorMessage } from '../core/api.service';
 import { ago, formatNumber, formatTime, hideImage, views } from '../core/format';
 import type { PreviewState } from '../core/api.types';
+import { SkipPlayer } from './skip-player';
 
 /**
  * Náhled před puštěním: nejdřív si přečíst, o čem video je (shrnutí, hlavní body s časy,
@@ -10,7 +11,7 @@ import type { PreviewState } from '../core/api.types';
  */
 @Component({
   selector: 'app-preview-page',
-  imports: [DatePipe],
+  imports: [DatePipe, SkipPlayer],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <button type="button" class="back small" (click)="back()">← Zpět</button>
@@ -33,6 +34,27 @@ import type { PreviewState } from '../core/api.types';
       </header>
 
       @if (s.preview; as p) {
+        <div class="play top">
+          @if (playFrom() === null) {
+            <button type="button" class="btn btn-primary big" (click)="play(p.mainStartS)">
+              ▶ Pustit od důležitého@if (p.mainStartS > 0) { ({{ time(p.mainStartS) }}) }
+            </button>
+            <a class="small muted" [href]="p.mainUrl" target="_blank" rel="noopener noreferrer" (click)="played()">nebo otevřít na YouTube</a>
+          }
+        </div>
+        @if (playFrom() !== null) {
+          @for (k of [playKey()]; track k) {
+            <app-skip-player [youtubeId]="s.video.youtubeId" [startS]="playFrom()!" [skips]="p.skips" (started)="played()" />
+          }
+        }
+        @if (p.skips.length > 0) {
+          <p class="skips small">
+            <span class="muted">Přeskočím:</span>
+            @for (k of p.skips; track $index) {
+              <span class="skip">{{ k.label }} <span class="mono muted">{{ time(k.startS) }}–{{ time(k.endS) }}</span></span>
+            }
+          </p>
+        }
         <section class="panel">
           <h2>O čem to je</h2>
           <p class="summary">{{ p.summary }}</p>
@@ -42,8 +64,8 @@ import type { PreviewState } from '../core/api.types';
             <ol class="points">
               @for (pt of p.points; track $index) {
                 <li>
-                  @if (pt.url) {
-                    <a class="time mono" [href]="pt.url" target="_blank" rel="noopener noreferrer" (click)="played()" [attr.aria-label]="'Pustit od ' + time(pt.startS!)">▶ {{ time(pt.startS!) }}</a>
+                  @if (pt.startS !== null) {
+                    <button type="button" class="time mono" (click)="play(pt.startS)" [attr.aria-label]="'Pustit od ' + time(pt.startS)">▶ {{ time(pt.startS) }}</button>
                   }
                   <span>{{ pt.text }}</span>
                 </li>
@@ -63,10 +85,7 @@ import type { PreviewState } from '../core/api.types';
           <p class="muted small">Přehled připravil model z řeči videa; před citací si pasáž pusť.</p>
         </section>
 
-        <div class="play">
-          <a class="btn btn-primary big" [href]="s.video.url" target="_blank" rel="noopener noreferrer" (click)="played()">▶ Pustit video</a>
-          @if (startedNote()) { <span class="muted small">{{ startedNote() }}</span> }
-        </div>
+        @if (startedNote()) { <p class="muted small">{{ startedNote() }}</p> }
       } @else if (creating()) {
         <section class="panel loading" aria-live="polite">
           <p><strong>Poslouchám video…</strong></p>
@@ -120,6 +139,11 @@ import type { PreviewState } from '../core/api.types';
     .terms dd { margin: 0; }
     .loading p { margin: 0 0 0.25rem; }
     .play { display: flex; align-items: center; gap: 1rem; margin: 1.25rem 0 2rem; flex-wrap: wrap; }
+    .play.top { margin: 0 0 1rem; }
+    app-skip-player { display: block; margin-bottom: 0.75rem; }
+    .skips { display: flex; flex-wrap: wrap; gap: 0.375rem 0.75rem; margin: 0 0 1rem; }
+    .skip { padding: 0.125rem 0.5rem; border-radius: 999px; background: var(--surface-2); }
+    button.time { border: 0; cursor: pointer; font: inherit; font-size: 0.8125rem; }
     .big { font-size: 1rem; padding: 0.625rem 1.375rem; text-decoration: none; }
     .buttons { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .buttons .btn { text-decoration: none; }
@@ -141,6 +165,10 @@ export class PreviewPage {
   protected readonly creating = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly startedNote = signal<string | null>(null);
+  /** Od kolikáté sekundy hraje přehrávač v aplikaci (null = zavřený). */
+  protected readonly playFrom = signal<number | null>(null);
+  /** Nový klíč = nový přehrávač (skok na jiný bod). */
+  protected readonly playKey = signal(0);
   protected readonly hideImage = hideImage;
   protected readonly views = views;
   protected readonly ago = ago;
@@ -152,6 +180,7 @@ export class PreviewPage {
     effect(() => {
       const id = this.youtubeId();
       this.state.set(null);
+      this.playFrom.set(null);
       this.#counted = false;
       void this.#load(id);
     });
@@ -187,6 +216,12 @@ export class PreviewPage {
     } finally {
       this.creating.set(false);
     }
+  }
+
+  protected play(startS: number): void {
+    this.playFrom.set(startS);
+    this.playKey.update((k) => k + 1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   /** Puštění videa: jednou za otevření se započítá jako krok k cíli (když přišel z cíle). */

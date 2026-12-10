@@ -569,7 +569,7 @@ export interface Goal {
   dislikedCount: number;
 }
 
-export type GoalVideo = FeedItem & { why: string[] };
+export type GoalVideo = FeedItem & { why: string[]; /** Jen u kroku: náhled je připravený. */ previewReady?: boolean };
 
 export interface GoalSearchResult {
   searched: { query: string; added: number } | null;
@@ -587,6 +587,11 @@ export interface VideoPreview {
   summary: string;
   points: Array<{ text: string; startS: number | null; url: string | null }>;
   terms: Array<{ term: string; explanation: string }>;
+  /** Kde začíná podstata (po úvodu a sponzorovi). */
+  mainStartS: number;
+  mainUrl: string;
+  /** Části bez obsahu, které přehrávač v aplikaci sám přeskočí. */
+  skips: Array<{ startS: number; endS: number; kind: 'intro' | 'sponsor' | 'offtopic' | 'outro' | 'filler'; label: string }>;
   createdAt: string;
 }
 
