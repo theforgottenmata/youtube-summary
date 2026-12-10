@@ -1,28 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiService, errorMessage } from '../core/api.service';
-import { formatNumber, formatTime, hideImage } from '../core/format';
+import { ago, formatNumber, formatTime, hideImage, views } from '../core/format';
 import type { FeedItem, FeedSettings, FeedState, Intent, OverviewTopicSummary as OverviewTopic } from '../core/api.types';
 
 /** „před 3 dny“ apod. */
-export function ago(date: string | null, now = Date.now()): string {
-  if (!date) return '';
-  const days = Math.floor((now - new Date(date).getTime()) / 86_400_000);
-  if (days < 1) return 'dnes';
-  if (days === 1) return 'včera';
-  if (days < 7) return `před ${days} dny`;
-  if (days < 30) return `před ${Math.round(days / 7)} týd.`;
-  if (days < 365) return `před ${Math.round(days / 30)} měs.`;
-  return `před ${Math.round(days / 365)} r.`;
-}
-
-export function views(n: number | null): string {
-  if (n === null) return '';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.', ',')} mil.`;
-  if (n >= 1000) return `${Math.round(n / 1000)} tis.`;
-  return String(n);
-}
-
 @Component({
   selector: 'app-feed-page',
   imports: [FormsModule],
