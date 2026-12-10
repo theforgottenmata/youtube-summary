@@ -1,5 +1,6 @@
-import type { Repository, SearchRow, SimilarVideoRow } from '../db/repository.ts';
+import type { Repository, SearchRow, SegmentNoveltyRow, SimilarVideoRow } from '../db/repository.ts';
 import type { TextEmbedder } from '../gemini/embeddings.ts';
+import { classifySegment, summarizeNovelty, type SegmentNovelty, type VideoNovelty } from './novelty.ts';
 
 export type MatchKind = 'text' | 'meaning' | 'both';
 export interface HybridResult extends SearchRow {
@@ -77,6 +78,14 @@ export class SearchService {
   async similarVideos(userId: string, videoId: string, limit = 6): Promise<SimilarVideoRow[]> {
     if (!this.#embedder) return [];
     return this.#repo.similarVideos(userId, videoId, this.#embedder.model, limit);
+  }
+
+  /** Novost segmentů videa proti dřív viděným videím; null = embeddingy vypnuté. */
+  async novelty(userId: string, videoId: string): Promise<{ summary: VideoNovelty; segments: Array<SegmentNoveltyRow & { kind: SegmentNovelty }> } | null> {
+    if (!this.#embedder) return null;
+    const rows = await this.#repo.segmentNovelty(userId, videoId, this.#embedder.model);
+    const segments = rows.map((r) => ({ ...r, kind: classifySegment(r.similarity) }));
+    return { summary: summarizeNovelty(segments.map((s) => s.kind)), segments };
   }
 
   async #semantic(userId: string, text: string): Promise<SearchRow[] | null> {

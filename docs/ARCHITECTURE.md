@@ -160,6 +160,12 @@ Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá
 **[omezení]** Nenajde synonyma, jiný jazyk ani parafrázi („síla prstů“ ≠ „finger strength“). To je hlavní mezera vůči cíli AI Memory.
 **[doporučení]** Další krok: `pgvector`, embedding pro každý segment (topic + insight + obraz), hybridní řazení (RRF z FTS a vektorů) a teprve potom grounded odpověď z nalezených segmentů.
 
+### 7b. Detekce novosti
+
+`GET /api/videos/:id/novelty`: ke každému segmentu nejbližší segment z videí s dřívějším `library_items.added_at` (lateral join, přesné hledání), podobnost poznatků z `segment_insight_embeddings` (jen text poznatku). `classifySegment` (`search/novelty.ts`): ≥ 0,86 už znáš, ≥ 0,74 rozšiřuje, jinak nové; souhrn videa = (nové + ½ rozšiřující) / segmenty, ≥ 0,7 většina nová, ≥ 0,3 část.
+**[fakt, 10. 12. 2026]** Embedding celého segmentu (název videa + téma + poznatek + obraz) se pro novost nehodí: na skutečné knihovně (20 videí) měly i nesouvisející segmenty podobnost ≥ 0,69 a obecná „Shrnutí a závěr“ se párovala mezi sebou. Jen poznatek: stejné tvrzení jinými slovy 0,90–0,93 (4 ručně psané páry), stejné téma s jinými fakty 0,73–0,81, jiné téma 0,60–0,73.
+**[otevřené]** Práh „už znáš“ není ověřený na skutečném opakování (v knihovně zatím žádné není).
+
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
 - Server bez přihlášení naslouchá jen na `127.0.0.1`.

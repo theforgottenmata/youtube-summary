@@ -20,6 +20,7 @@ import type {
   SearchResponse,
   Segment,
   SegmentCorrection,
+  NoveltyResponse,
   SimilarResponse,
   VideoDetail,
 } from './api.types';
@@ -56,6 +57,10 @@ export class ApiService {
 
   video(id: string): Promise<VideoDetail> {
     return firstValueFrom(this.#http.get<VideoDetail>(`/api/videos/${encodeURIComponent(id)}`));
+  }
+
+  novelty(id: string): Promise<NoveltyResponse> {
+    return firstValueFrom(this.#http.get<NoveltyResponse>(`/api/videos/${encodeURIComponent(id)}/novelty`));
   }
 
   similar(id: string): Promise<SimilarResponse> {

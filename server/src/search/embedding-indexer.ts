@@ -67,17 +67,21 @@ export class EmbeddingIndexer {
   /** Doplní vše, co chybí (segmenty, pak názvy videí). Vrací počet nových embeddingů. */
   async runOnce(): Promise<number> {
     let total = 0;
-    for (;;) {
-      const batch = await this.#repo.listSegmentsNeedingEmbedding(this.#embedder.model, MAX_BATCH);
-      if (batch.length === 0) break;
-      const vectors = await this.#embedWithRetry(batch.map((b) => b.content));
-      await this.#repo.saveEmbeddings(
-        this.#embedder.model,
-        batch.map((b, i) => ({ segmentId: b.segment_id, contentHash: b.content_hash, embedding: vectors[i]! })),
-      );
-      total += batch.length;
-      if (batch.length < MAX_BATCH) break;
-      await this.#pause();
+    // Celé segmenty (hledání), pak samotné poznatky (detekce novosti).
+    for (const kind of ['segment', 'insight'] as const) {
+      for (;;) {
+        const batch = await this.#repo.listSegmentsNeedingEmbedding(this.#embedder.model, MAX_BATCH, kind);
+        if (batch.length === 0) break;
+        const vectors = await this.#embedWithRetry(batch.map((b) => b.content));
+        await this.#repo.saveEmbeddings(
+          this.#embedder.model,
+          batch.map((b, i) => ({ segmentId: b.segment_id, contentHash: b.content_hash, embedding: vectors[i]! })),
+          kind,
+        );
+        total += batch.length;
+        if (batch.length < MAX_BATCH) break;
+        await this.#pause();
+      }
     }
     if (!this.#discover) return total;
     if (this.#details) {

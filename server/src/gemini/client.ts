@@ -1,12 +1,18 @@
 import { buildSegmentsRequest, PROMPT_VERSION } from './request.ts';
 
 /** Rozhraní analyzátoru videa. Import závisí jen na něm, ne na konkrétním poskytovateli. */
+/** Hloubka analýzy obrazu; řeč model slyší vždy celou. */
+export type AnalysisDepth = 'full' | 'economy';
+
 export interface VideoAnalyzer {
   readonly provider: string;
   readonly model: string;
   readonly promptVersion: string;
-  /** Vrací surový JSON odpovědi poskytovatele; validaci dělá volající. */
-  analyze(videoUrl: string): Promise<unknown>;
+  /**
+   * Vrací surový JSON odpovědi poskytovatele; validaci dělá volající.
+   * `full` = každý snímek po vteřině (video, které si uživatel vybral), `economy` = `ANALYSIS_FPS`.
+   */
+  analyze(videoUrl: string, options?: { depth?: AnalysisDepth }): Promise<unknown>;
 }
 
 export class ProviderError extends Error {
@@ -69,8 +75,9 @@ export class GeminiClient implements VideoAnalyzer {
     this.#thinkingLevel = options.thinkingLevel && supportsThinkingLevel(options.model) ? options.thinkingLevel : null;
   }
 
-  async analyze(videoUrl: string): Promise<unknown> {
-    return this.generate(buildSegmentsRequest(videoUrl, { fps: this.#analysisFps }));
+  async analyze(videoUrl: string, options: { depth?: AnalysisDepth } = {}): Promise<unknown> {
+    const fps = options.depth === 'full' ? null : this.#analysisFps;
+    return this.generate(buildSegmentsRequest(videoUrl, { fps }));
   }
 
   /** Obecné volání generateContent s vlastním tělem požadavku (např. textové úlohy). */

@@ -671,6 +671,29 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/novelty$`)))) {
+      await service.getVideoDetail(userId, match[1]!); // 404 pro video mimo knihovnu
+      const result = await search.novelty(userId, match[1]!);
+      return send(res, 200, {
+        enabled: result !== null,
+        summary: result?.summary ?? null,
+        segments: (result?.segments ?? []).map((s) => ({
+          segmentId: s.segment_id,
+          kind: s.kind,
+          similarity: s.similarity,
+          nearest: s.nearest_video_id === null
+            ? null
+            : {
+                videoId: s.nearest_video_id,
+                title: s.nearest_title,
+                topic: s.nearest_topic,
+                startS: s.nearest_start_s,
+                url: timestampUrl(s.nearest_youtube_id!, s.nearest_start_s!),
+              },
+        })),
+      });
+    }
+
     if (path.startsWith('/api/')) {
       throw new HttpError(404, 'NOT_FOUND', 'Neznámý endpoint.');
     }

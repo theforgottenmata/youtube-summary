@@ -90,6 +90,10 @@ V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, 
 
 **Doplnit znalosti** analyzuje 1–5 zhlédnutých, ale neanalyzovaných videí tématu (nejdřív ta, ke kterým ses vracel). Spustí se jen kliknutím a předem ukáže odhad tokenů podle tvých dosavadních analýz.
 
+## Co je pro tebe nové
+
+Detail analyzovaného videa ukazuje u každého segmentu, jestli je pro tebe **nový**, **rozšiřuje** téma, které znáš, nebo ho **už znáš**, a odkud (odkaz na místo v dřív viděném videu). Nad segmenty je souhrn („Většina je pro tebe nová“ / „Část je nová“ / „Většinu už znáš“). Porovnává se jen s videi, která jsi viděl dřív, takže starší video „nezestárne“. Podklad jsou embeddingy samotných poznatků (bez názvu videa a popisu obrazu); počítají se samy spolu s ostatními embeddingy.
+
 ## Mapa témat
 
 Pavučina tvých témat z Přehledu: velikost bubliny je podíl na sledování, barva učení/zábava, čáry spojují příbuzná témata (podobnost středů, každé téma ke 2 nejbližším). Klik na téma ukáže podíl, vývoj, podtémata a souvislosti; druhý klik otevře stránku tématu. Větší témata (od 30 videí) se při přepočtu Přehledu rozdělí na 2–6 podtémat (shlukování uvnitř tématu, názvy jedním voláním modelu). Stránka tématu má filtr podle podtématu, **všechna zhlédnutá videa** tématu a **doporučená videa** (z feedu podle shody s tématem; „Najít další na YouTube“ spustí jedno hledání, nejvýš jednou za hodinu na téma).
@@ -125,7 +129,7 @@ Instalace (Chrome, Edge, Brave, Arc): `chrome://extensions` → zapnout **Režim
 
 Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie a **nově zhlédnutá videa** (od okamžiku připojení) analyzuje, ale jen ta z témat učení. Stará historie se automaticky neanalyzuje.
 
-**Cena analýzy.** Většinu ceny tvoří obraz videa. Model proto ve výchozím stavu vidí jeden snímek za 5 sekund (`ANALYSIS_FPS=0.2`); řeč slyší celou, takže shrnutí, poznatky i časy zůstávají, jen popis obrazu je hrubší. Přemýšlení modelu je nastavené na `GEMINI_THINKING=low` (týká se i pojmenování témat a karet). `ANALYSIS_FPS=default` a `GEMINI_THINKING=default` vrátí plné nastavení. Skutečnou spotřebu tokenů ukazuje detail videa. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 3 videa za 24 h; `0` automatickou analýzu vypne).
+**Cena analýzy.** Většinu ceny tvoří obraz videa. Video, které si vybereš sám (tlačítko Analyzovat, vložený odkaz, Doplnit znalosti), model vidí celé, snímek po vteřině. Automatická analýza (rozšíření, připojený účet) vidí jeden snímek za 5 sekund (`ANALYSIS_FPS=0.2`); řeč slyší celou, takže shrnutí, poznatky i časy zůstávají, jen popis obrazu je hrubší. Přemýšlení modelu je nastavené na `GEMINI_THINKING=low` (týká se i pojmenování témat a karet). `ANALYSIS_FPS=default` a `GEMINI_THINKING=default` vrátí plné nastavení. Skutečnou spotřebu tokenů ukazuje detail videa. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 3 videa za 24 h; `0` automatickou analýzu vypne).
 
 Jednorázové nastavení v Google Cloud Console (zhruba 10 minut):
 

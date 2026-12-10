@@ -91,6 +91,7 @@ test('živé hlášení: video do knihovny a historie; analýza až po zhlédnut
   assert.equal(done.body.analysis, 'reused');
   assert.equal(done.body.run.status, 'succeeded');
   assert.equal(analyzer.calls.length, 1);
+  assert.deepEqual(analyzer.depths, ['economy'], 'automatická analýza šetří obraz');
   assert.equal(done.body.autoRunsLast24h, 1);
 });
 

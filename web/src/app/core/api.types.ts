@@ -174,6 +174,22 @@ export interface SimilarResponse {
   items: SimilarVideo[];
 }
 
+export type SegmentNoveltyKind = 'new' | 'related' | 'known';
+
+export interface SegmentNovelty {
+  segmentId: string;
+  kind: SegmentNoveltyKind;
+  similarity: number | null;
+  /** Nejbližší pasáž z dřív viděného videa. */
+  nearest: { videoId: string; title: string | null; topic: string; startS: number; url: string } | null;
+}
+
+export interface NoveltyResponse {
+  enabled: boolean;
+  summary: { share: number; level: 'high' | 'some' | 'low'; counts: Record<SegmentNoveltyKind, number> } | null;
+  segments: SegmentNovelty[];
+}
+
 export interface ApiConfig {
   analyzerConfigured: boolean;
   model: string | null;

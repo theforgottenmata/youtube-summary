@@ -179,6 +179,25 @@ export interface EmbeddingCandidate {
   content_hash: string;
 }
 
+export type SegmentEmbeddingKind = 'segment' | 'insight';
+const EMBEDDING_TABLE: Record<SegmentEmbeddingKind, string> = {
+  segment: 'segment_embeddings',
+  insight: 'segment_insight_embeddings',
+};
+
+export interface SegmentNoveltyRow {
+  segment_id: string;
+  start_s: number;
+  topic: string;
+  /** Kosinová podobnost k nejbližšímu dřívějšímu segmentu; null = nic dřívějšího. */
+  similarity: number | null;
+  nearest_video_id: string | null;
+  nearest_youtube_id: string | null;
+  nearest_title: string | null;
+  nearest_start_s: number | null;
+  nearest_topic: string | null;
+}
+
 export interface SimilarVideoRow {
   video_id: string;
   youtube_id: string;
@@ -837,17 +856,23 @@ export class Repository {
    * Platné segmenty (aktuální analýza videa), které embedding nemají, nebo ho mají z jiného
    * modelu či z jiného textu (oprava segmentu, doplněný název videa).
    */
-  async listSegmentsNeedingEmbedding(model: string, limit: number): Promise<EmbeddingCandidate[]> {
+  /**
+   * `segment`: celý segment pro hledání (název videa, téma, poznatek, obraz).
+   * `insight`: jen poznatek pro detekci novosti.
+   */
+  async listSegmentsNeedingEmbedding(model: string, limit: number, kind: SegmentEmbeddingKind = 'segment'): Promise<EmbeddingCandidate[]> {
+    const content = kind === 'insight'
+      ? `se.insight`
+      : `concat_ws(E'\\n', 'Video: ' || v.title, 'Téma: ' || se.topic, se.insight, 'Obraz: ' || se.visual_evidence)`;
     const { rows } = await this.db.query<EmbeddingCandidate>(
       `with docs as (
-         select se.id as segment_id,
-                concat_ws(E'\n', 'Video: ' || v.title, 'Téma: ' || se.topic, se.insight, 'Obraz: ' || se.visual_evidence) as content
+         select se.id as segment_id, ${content} as content
            from segments_effective se
            join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
        )
        select d.segment_id, d.content, md5(d.content) as content_hash
          from docs d
-         left join segment_embeddings e on e.segment_id = d.segment_id
+         left join ${EMBEDDING_TABLE[kind]} e on e.segment_id = d.segment_id
         where e.segment_id is null or e.model <> $1 or e.content_hash <> md5(d.content)
         limit $2`,
       [model, limit],
@@ -855,10 +880,14 @@ export class Repository {
     return rows;
   }
 
-  async saveEmbeddings(model: string, items: Array<{ segmentId: string; contentHash: string; embedding: number[] }>): Promise<void> {
+  async saveEmbeddings(
+    model: string,
+    items: Array<{ segmentId: string; contentHash: string; embedding: number[] }>,
+    kind: SegmentEmbeddingKind = 'segment',
+  ): Promise<void> {
     if (items.length === 0) return;
     await this.db.query(
-      `insert into segment_embeddings (segment_id, model, content_hash, embedding)
+      `insert into ${EMBEDDING_TABLE[kind]} (segment_id, model, content_hash, embedding)
        select x.segment_id, $1, x.content_hash, x.embedding::vector
          from jsonb_to_recordset($2::jsonb) as x(segment_id uuid, content_hash text, embedding text)
        on conflict (segment_id) do update set
@@ -935,6 +964,40 @@ export class Repository {
         order by b.similarity desc
         limit $4`,
       [userId, videoId, model, limit],
+    );
+    return rows;
+  }
+
+  /**
+   * Ke každému segmentu aktuální analýzy videa nejbližší segment z videí, která uživatel
+   * měl v knihovně dřív (podle `library_items.added_at`). Bez dřívějšího videa je `nearest_*` null.
+   * Porovnávají se embeddingy samotných poznatků (`segment_insight_embeddings`).
+   */
+  async segmentNovelty(userId: string, videoId: string, model: string): Promise<SegmentNoveltyRow[]> {
+    const { rows } = await this.db.query<SegmentNoveltyRow>(
+      `with me as (
+         select li.added_at from library_items li where li.user_id = $1 and li.video_id = $2
+       )
+       select se.id as segment_id, se.start_s, se.topic,
+              n.similarity, n.video_id as nearest_video_id, n.youtube_id as nearest_youtube_id,
+              n.title as nearest_title, n.start_s as nearest_start_s, n.topic as nearest_topic
+         from segments_effective se
+         join videos v on v.id = se.video_id and v.current_analysis_run_id = se.analysis_run_id
+         join segment_insight_embeddings e on e.segment_id = se.id and e.model = $3
+         left join lateral (
+           select o.video_id, ov.youtube_id, ov.title, o.start_s, o.topic,
+                  1 - (oe.embedding <=> e.embedding) as similarity
+             from segment_insight_embeddings oe
+             join segments_effective o on o.id = oe.segment_id
+             join videos ov on ov.id = o.video_id and ov.current_analysis_run_id = o.analysis_run_id
+             join library_items oli on oli.video_id = ov.id and oli.user_id = $1
+            where oe.model = $3 and o.video_id <> $2 and oli.added_at < (select added_at from me)
+            order by oe.embedding <=> e.embedding
+            limit 1
+         ) n on true
+        where se.video_id = $2 and exists (select 1 from me)
+        order by se.start_s`,
+      [userId, videoId, model],
     );
     return rows;
   }

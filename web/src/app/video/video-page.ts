@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { ApiService, errorMessage } from '../core/api.service';
 import { StatusBadge } from '../core/status-badge';
 import { formatDuration, formatNumber, formatTime, hideImage } from '../core/format';
-import type { Segment, SegmentCorrection, SimilarVideo, VideoDetail } from '../core/api.types';
+import type { NoveltyResponse, Segment, SegmentCorrection, SegmentNoveltyKind, SimilarVideo, VideoDetail } from '../core/api.types';
 
 const POLL_MS = 2000;
 
@@ -134,6 +134,12 @@ interface Draft {
         @if (currentRunIsNotLatest()) {
           <p class="muted small">Zobrazena poslední úspěšná analýza.</p>
         }
+        @if (noveltySummary(); as ns) {
+          <p class="novelty-summary" [class]="'lvl-' + ns.level">
+            <strong>{{ noveltyLabel[ns.level] }}</strong>
+            <span class="muted small">· {{ ns.counts.new }} nové · {{ ns.counts.related }} rozšiřuje · {{ ns.counts.known }} už znáš</span>
+          </p>
+        }
         <ol class="segments">
           @for (s of d.segments; track s.id) {
             <li class="segment">
@@ -159,6 +165,15 @@ interface Draft {
                   @if (s.corrected) { <span class="tag" title="Ručně opraveno">opraveno</span> }
                   <button class="link small" type="button" (click)="startEdit(s)">Upravit</button>
                 </div>
+                @if (novelty().get(s.id); as nv) {
+                  <p class="nv small" [class]="'nv-' + nv.kind">
+                    <span class="nv-kind">{{ kindLabel[nv.kind] }}</span>
+                    @if (nv.kind !== 'new' && nv.nearest; as n) {
+                      · znáš z <a [routerLink]="['/videos', n.videoId]">{{ n.title ?? 'jiného videa' }}</a>
+                      <a class="mono" [href]="n.url" target="_blank" rel="noopener noreferrer">▶ {{ time(n.startS) }}</a>
+                    }
+                  </p>
+                }
                 <p class="insight">{{ s.insight }}</p>
                 <p class="visual small muted"><span class="label">Obraz:</span> {{ s.visualEvidence }}</p>
                 @if (s.original; as o) {
@@ -264,6 +279,16 @@ interface Draft {
     .topic { font-weight: 600; }
     .tag { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--warn); }
     .insight { margin: 0.5rem 0 0.25rem; }
+    .novelty-summary { margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; border-radius: 8px; background: var(--surface-2); border-left: 3px solid var(--muted); }
+    .novelty-summary.lvl-high { border-left-color: var(--ok); }
+    .novelty-summary.lvl-some { border-left-color: var(--accent); }
+    .novelty-summary.lvl-low { border-left-color: var(--warn); }
+    .nv { margin: 0.375rem 0 0; color: var(--muted); }
+    .nv a { color: inherit; }
+    .nv-kind { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }
+    .nv-new .nv-kind { color: var(--ok); }
+    .nv-related .nv-kind { color: var(--accent); }
+    .nv-known .nv-kind { color: var(--warn); }
     .visual { margin: 0; }
     .label { font-weight: 500; }
     .link { margin-left: auto; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; text-decoration: underline; }
@@ -290,6 +315,15 @@ export class VideoPage {
 
   protected readonly detail = signal<VideoDetail | null>(null);
   protected readonly similar = signal<SimilarVideo[]>([]);
+  protected readonly noveltyResponse = signal<NoveltyResponse | null>(null);
+  protected readonly novelty = computed(() => new Map((this.noveltyResponse()?.segments ?? []).map((s) => [s.segmentId, s])));
+  /** Souhrn jen když je s čím srovnávat (aspoň jeden segment má dřívější protějšek). */
+  protected readonly noveltySummary = computed(() => {
+    const r = this.noveltyResponse();
+    return r?.summary && r.segments.some((s) => s.nearest) ? r.summary : null;
+  });
+  protected readonly noveltyLabel = { high: 'Většina je pro tebe nová', some: 'Část je pro tebe nová', low: 'Většinu už znáš' } as const;
+  protected readonly kindLabel: Record<SegmentNoveltyKind, string> = { new: 'nové', related: 'rozšiřuje', known: 'už znáš' };
   protected readonly error = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly editing = signal<string | null>(null);
@@ -317,6 +351,7 @@ export class VideoPage {
       const id = this.id();
       this.detail.set(null);
       this.similar.set([]);
+      this.noveltyResponse.set(null);
       void this.load(id);
     });
   }
@@ -344,6 +379,7 @@ export class VideoPage {
       const res = await this.#api.similar(id);
       if (this.id() !== id) return;
       this.similar.set(res.items);
+      void this.#api.novelty(id).then((n) => this.id() === id && this.noveltyResponse.set(n)).catch(() => undefined);
       if (res.enabled && res.items.length === 0 && retry && !this.#destroyed) {
         setTimeout(() => void this.#loadSimilar(id, false), 8000);
       }

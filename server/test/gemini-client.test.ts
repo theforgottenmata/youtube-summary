@@ -53,6 +53,10 @@ test('úspora: řidší snímky videa a nízké přemýšlení, jen kde to model
   assert.deepEqual(text.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
   assert.deepEqual(own.generationConfig.thinkingConfig, { thinkingLevel: 'high' }, 'vlastní nastavení požadavku má přednost');
 
+  await client.analyze('https://www.youtube.com/watch?v=KoTG-0_smTE', { depth: 'full' });
+  const full = JSON.parse(String(calls[3]!.init.body));
+  assert.equal(full.contents[0].parts[0].videoMetadata, undefined, 'vybrané video: snímek každou vteřinu (výchozí API)');
+
   const old = fakeFetch(200, { candidates: [] });
   await new GeminiClient({ apiKey: KEY, model: 'gemini-2.5-flash', fetchImpl: old.impl, thinkingLevel: 'low' }).analyze('https://youtu.be/x');
   const body = JSON.parse(String(old.calls[0]!.init.body));
