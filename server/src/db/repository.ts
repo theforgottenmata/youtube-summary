@@ -206,6 +206,9 @@ export interface RecentWatchRow {
   topic_kind: 'learn' | 'fun' | null;
   /** Jiná analyzovaná videa ve stejném tématu Přehledu. */
   analyzed_in_topic: number | null;
+  /** Přínos z popisu; null = zatím není, nebo popis nic neříká (viz `takeaway_done`). */
+  takeaway: string | null;
+  takeaway_done: boolean;
 }
 
 export interface SegmentNoveltyRow {
@@ -1021,6 +1024,7 @@ export class Repository {
               (v.current_analysis_run_id is not null) as analyzed,
               (select ar.status from analysis_runs ar where ar.video_id = v.id order by ar.created_at desc limit 1) as last_run_status,
               t.id as topic_id, t.label as topic_label, t.kind as topic_kind,
+              tk.text as takeaway, (tk.video_id is not null) as takeaway_done,
               (select count(*)::int
                  from overview_topic_videos otv2
                  join videos v2 on v2.id = otv2.video_id and v2.current_analysis_run_id is not null
@@ -1028,6 +1032,7 @@ export class Repository {
                 where otv2.topic_id = t.id and v2.id <> v.id) as analyzed_in_topic
          from recent r
          join videos v on v.id = r.video_id
+         left join video_takeaways tk on tk.video_id = v.id
          left join lateral (
            select ot.id, ot.label, ot.kind
              from overview_topic_videos otv

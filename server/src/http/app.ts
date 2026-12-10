@@ -20,6 +20,7 @@ import { DiscoverError, type DiscoverService } from '../discover/discover-servic
 import { AskError, type AskService } from '../ask/ask-service.ts';
 import { OverviewError, type OverviewService } from '../overview/overview-service.ts';
 import { LearnError, type LearnService } from '../learn/learn-service.ts';
+import type { TakeawayService } from '../takeaways/takeaway-service.ts';
 import { FeedError, type FeedService } from '../feed/feed-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
@@ -44,6 +45,8 @@ export interface AppOptions {
   live?: LiveWatchService | null;
   /** Učební smyčka: opakování a „vyzkoušej“. */
   learn?: LearnService | null;
+  /** Levný přínos z popisu u zhlédnutých videí. */
+  takeaways?: TakeawayService | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
   userId: string;
   model: string | null;
@@ -694,6 +697,9 @@ export function createApp(options: AppOptions): Server {
     if (method === 'GET' && path === '/api/today') {
       const hours = Math.min(168, Math.max(1, Number(url.searchParams.get('hours')) || 24));
       const { rows, musicSkipped } = await repository.recentWatches(userId, hours);
+      const days = Math.ceil(hours / 24);
+      options.takeaways?.schedule(userId, days); // věty z popisu na pozadí
+      const takeawaysPending = options.takeaways ? await options.takeaways.pending(userId, days) : 0;
       const items = await Promise.all(
         rows.map(async (r) => ({
           videoId: r.video_id,
@@ -707,9 +713,10 @@ export function createApp(options: AppOptions): Server {
           lastRunStatus: r.last_run_status,
           topic: r.topic_id ? { id: r.topic_id, label: r.topic_label, kind: r.topic_kind, analyzedVideos: r.analyzed_in_topic ?? 0 } : null,
           novelty: r.analyzed ? ((await search.novelty(userId, r.video_id))?.summary ?? null) : null,
+          takeaway: r.takeaway_done ? { text: r.takeaway } : null,
         })),
       );
-      return send(res, 200, { hours, analyzerConfigured: service.analyzerConfigured, musicSkipped, items });
+      return send(res, 200, { hours, analyzerConfigured: service.analyzerConfigured, musicSkipped, takeawaysPending, items });
     }
 
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/novelty$`)))) {

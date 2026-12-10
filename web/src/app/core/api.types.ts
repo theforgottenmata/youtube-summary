@@ -203,6 +203,8 @@ export interface TodayItem {
   /** Téma z Přehledu a kolik jiných analyzovaných videí v něm už máš. */
   topic: { id: string; label: string | null; kind: 'learn' | 'fun' | null; analyzedVideos: number } | null;
   novelty: NoveltyResponse['summary'];
+  /** Věta z popisu na YouTube; `text: null` = popis nic konkrétního neříká; null = zatím nevznikla. */
+  takeaway: { text: string | null } | null;
 }
 
 export interface TodayResponse {
@@ -210,6 +212,8 @@ export interface TodayResponse {
   analyzerConfigured: boolean;
   /** Kolik hudebních videí (klipy, koncerty, covery) se do výběru nedostalo. */
   musicSkipped: number;
+  /** Kolik vět z popisu se ještě počítá (klient se za chvíli zeptá znovu). */
+  takeawaysPending: number;
   items: TodayItem[];
 }
 

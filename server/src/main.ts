@@ -21,6 +21,7 @@ import { VideoDetailsFetcher } from './discover/video-details.ts';
 import { NotesService } from './notes/notes-service.ts';
 import { LearnRepository } from './learn/learn-repository.ts';
 import { LearnService } from './learn/learn-service.ts';
+import { TakeawayService } from './takeaways/takeaway-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
 import { AutoAnalysisPolicy } from './live/auto-policy.ts';
@@ -58,18 +59,19 @@ const discoverRepository = new DiscoverRepository(db);
 const youtube = config.youtubeApiKey
   ? new YouTubeClient({ apiKey: config.youtubeApiKey, ...(config.youtubeBaseUrl ? { baseUrl: config.youtubeBaseUrl } : {}) })
   : null;
+const videoDetails = youtube
+  ? new VideoDetailsFetcher({
+      discover: discoverRepository,
+      youtube,
+      log: (message, details) => console.log(`[detaily] ${message}`, details ? JSON.stringify(details) : ''),
+    })
+  : null;
 const indexer = embedder
   ? new EmbeddingIndexer({
       repository,
       embedder,
       discover: discoverRepository,
-      details: youtube
-        ? new VideoDetailsFetcher({
-            discover: discoverRepository,
-            youtube,
-            log: (message, details) => console.log(`[detaily] ${message}`, details ? JSON.stringify(details) : ''),
-          })
-        : null,
+      details: videoDetails,
       // ~100 textů za 2,1 s ≈ 2 850 za minutu (pod minutovým limitem API).
       pauseMs: 2100,
       log: (message, details) => console.log(`[hledání] ${message}`, details ? JSON.stringify(details) : ''),
@@ -185,6 +187,13 @@ const server = createApp({
   sync,
   search,
   learn,
+  // Věta z popisu ke každému zhlédnutému videu: jedno textové volání na 15 videí.
+  takeaways: new TakeawayService({
+    db,
+    client: analyzer instanceof GeminiClient ? analyzer : null,
+    prepare: async () => videoDetails?.runOnce(),
+    log: (message, details) => console.log(`[z popisu] ${message}`, details ? JSON.stringify(details) : ''),
+  }),
   live: new LiveWatchService({ repository, service, dailyLimit: config.autoAnalyzeDailyLimit, policy: autoPolicy }),
   userId: config.userId,
   model: analyzer?.model ?? null,

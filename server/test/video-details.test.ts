@@ -48,6 +48,7 @@ describe('čištění popisu', () => {
     const out = cleanDescription(long, 50);
     assert.ok(out.length <= 50 && out.endsWith('slovo'));
     assert.equal(cleanDescription(null), '');
+    assert.equal(cleanDescription('Přelez 9b+ za $25 🔥🧗'), 'Přelez 9b+ za $25', 'plus a měna zůstanou, emoji ne');
     assert.equal(cleanDescription('https://x.cz\n#tag'), '');
   });
 

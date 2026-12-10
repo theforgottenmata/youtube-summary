@@ -77,6 +77,13 @@ const WINDOWS = [
               <span class="muted small">
                 {{ item.channelName ?? 'Neznámý autor' }} · {{ item.lastWatchedAt | date: 'd. M. H:mm' }}@if (item.watchCount > 1) { ({{ item.watchCount }}×) }
               </span>
+              @if (item.takeaway?.text; as t) {
+                <span class="takeaway" title="Podle popisu videa na YouTube, ne z analýzy">{{ t }}</span>
+              } @else if (item.takeaway) {
+                <span class="takeaway none small">Popis nic konkrétního neříká</span>
+              } @else if (takeawaysPending() > 0) {
+                <span class="takeaway none small">Čtu popis…</span>
+              }
               <span class="hint small">
                 @if (item.novelty; as n) {
                   <span class="nv" [class]="'nv lvl-' + n.level">{{ noveltyLabel[n.level] }}</span>
@@ -140,6 +147,8 @@ const WINDOWS = [
     .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
     .title:hover { color: var(--accent); }
     .hint { color: var(--muted); }
+    .takeaway { font-size: 0.875rem; line-height: 1.4; margin: 0.125rem 0; padding-left: 0.625rem; border-left: 2px solid var(--accent); }
+    .takeaway.none { color: var(--muted); border-left-color: var(--border); }
     .tag { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); margin-left: 0.25rem; }
     .nv { font-weight: 600; }
     .nv.lvl-high { color: var(--ok); }
@@ -165,6 +174,8 @@ export class TodayPage {
   protected readonly items = signal<TodayItem[] | null>(null);
   protected readonly analyzerConfigured = signal(true);
   protected readonly musicSkipped = signal(0);
+  protected readonly takeawaysPending = signal(0);
+  #takeawayPolls = 0;
   protected readonly selected = signal<ReadonlySet<string>>(new Set());
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -186,6 +197,7 @@ export class TodayPage {
   }
 
   protected setHours(hours: number): void {
+    this.#takeawayPolls = 0;
     this.hours.set(hours);
     this.items.set(null);
     this.selected.set(new Set());
@@ -231,11 +243,13 @@ export class TodayPage {
       if (this.hours() !== hours) return;
       this.items.set(res.items);
       this.musicSkipped.set(res.musicSkipped);
+      this.takeawaysPending.set(res.takeawaysPending);
       this.analyzerConfigured.set(res.analyzerConfigured);
       if (!res.analyzerConfigured) this.error.set('Analýza není nastavená: server nemá GEMINI_API_KEY.');
-      if (res.items.some((i) => i.lastRunStatus === 'queued' || i.lastRunStatus === 'running')) {
-        this.#timer = setTimeout(() => void this.load(), POLL_MS);
-      }
+      const analyzing = res.items.some((i) => i.lastRunStatus === 'queued' || i.lastRunStatus === 'running');
+      // Věty z popisu vznikají na pozadí (dávka ~ několik sekund); ptát se nejvýš 10× za otevření.
+      const reading = res.takeawaysPending > 0 && this.#takeawayPolls++ < 10;
+      if (analyzing || reading) this.#timer = setTimeout(() => void this.load(), POLL_MS);
     } catch (error) {
       this.error.set(errorMessage(error));
     }

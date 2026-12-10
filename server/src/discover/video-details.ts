@@ -31,14 +31,17 @@ const URL = /\b(?:https?:\/\/|www\.)\S+/gi;
 const EMAIL = /\S+@\S+\.\S+/g;
 const TIMESTAMP = /^\s*\(?\d{1,2}:\d{2}(?::\d{2})?\)?/;
 
-/** Začátek popisu bez odkazů, hashtagů, kapitol a reklamních řádků. */
+/**
+ * Začátek popisu bez odkazů, hashtagů, kapitol a reklamních řádků. Matematické a měnové
+ * znaky zůstávají („9b+“, „$25“), emoji a ostatní symboly ne.
+ */
 export function cleanDescription(text: string | null | undefined, limit = DESCRIPTION_CHARS): string {
   if (!text) return '';
   const lines: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
     if (TIMESTAMP.test(raw)) continue;
     if (NOISE.test(raw)) continue;
-    const line = raw.replace(URL, ' ').replace(EMAIL, ' ').replace(/#[\p{L}\p{N}_]+/gu, ' ').replace(/[^\p{L}\p{N}\p{P}\p{Zs}]/gu, ' ').replace(/\s+/g, ' ').trim();
+    const line = raw.replace(URL, ' ').replace(EMAIL, ' ').replace(/#[\p{L}\p{N}_]+/gu, ' ').replace(/[^\p{L}\p{N}\p{P}\p{Zs}\p{Sm}\p{Sc}]/gu, ' ').replace(/\s+/g, ' ').trim();
     if (line.length < 3 || !/\p{L}{2}/u.test(line)) continue;
     lines.push(line);
     if (lines.join(' ').length >= limit) break;

@@ -172,6 +172,12 @@ Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá
 - `action_items` (osobní): body `actions` ze zápisku podle pozice, stavy open → planned → done/skipped; návrat 7 dní po „zkusím“. Výsledky (`done` s textem) dostane znalostní karta tématu jako „co uživatel vyzkoušel“ a jsou součástí otisku karty (bez nich se otisk nemění, karty se nepřepočítají).
 - **[fakt, 10. 12. 2026]** 6 skutečných zápisků: otázky na principy a „proč“, ceny a názvy vynechané, cover písně 0 otázek; 2–3 tis. tokenů na zápisek.
 
+### 7d. Přínos z popisu
+
+`TakeawayService` (`video_takeaways`, sdílené k videu): videa zhlédnutá v okně stránky Dnes bez hudby a s načteným popisem → dávky po 15 → jedno textové volání `{items: [{index, takeaway}]}`; prázdná věta = popis nic neříká (uloží se `text = null`, nevymýšlí se). Spouští se na pozadí při `GET /api/today` (předtím `VideoDetailsFetcher.runOnce` pro nově zhlédnutá videa); znovu jen při změně názvu/popisu (`input_hash`) nebo verze zadání. Nečitelný výstup se uloží bez vět, aby se dávka neplatila při každém otevření.
+**[fakt, 10. 12. 2026]** 47 videí za týden: ~13,9 tis. tokenů celkem, 27 s; věta u 14 (přísné zadání bez upoutávek), u volnějšího zadání 22, ale s upoutávkami. Vzdělávací videa mají často prázdný popis (odkazy, kurzy), takže pro ně levná úroveň z popisu nestačí.
+`cleanDescription` nechává matematické a měnové znaky („9b+“, „$25“); dřív je mazal a model pak psal „9b“.
+
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
 - Server bez přihlášení naslouchá jen na `127.0.0.1`.
