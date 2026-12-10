@@ -8,7 +8,7 @@ const LABEL = {
   waiting: ['Uloženo · analýza po zhlédnutí poloviny (nebo 10 min)', 'muted'],
   skipped: ['Uloženo bez analýzy (zábava, Shorts nebo moc dlouhé) · ručně jde vždy', 'muted'],
   limit_reached: ['Denní limit vyčerpaný – uloženo bez analýzy', 'warn'],
-  disabled: ['Automatická analýza je vypnutá', 'warn'],
+  disabled: ['Uloženo – analýzu vybereš večer na stránce Dnes', 'ok'],
   not_configured: ['Server nemá GEMINI_API_KEY', 'warn'],
   offline: ['Server neběží', 'bad'],
 };

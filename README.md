@@ -120,20 +120,20 @@ PGlite smí data otevřít jen jeden proces. Server i příkazy (`import-history
 
 ## Živá analýza při sledování (rozšíření prohlížeče)
 
-Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jakmile video opravdu běží 30 s (bez reklam a pauz; u krátkých videí polovinu délky), uloží ho do knihovny a historie. Analýza stojí kredity, proto se spustí automaticky jen když: video patří k tématu, které je pro tebe **učení** (podle Přehledu), viděl jsi aspoň **polovinu nebo 10 minut**, video má **3 až 45 minut** (`AUTO_ANALYZE_MAX_MINUTES`) a nevyčerpal jsi denní limit. Ostatní videa analyzuješ tlačítkem, kdykoli chceš. Ikonka rozšíření ukazuje `…` (analyzuje se), `✓` (hotovo), `max` (denní limit), `off` (server neběží); okno rozšíření i důvod, proč se video neanalyzovalo.
+Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jakmile video opravdu běží 30 s (bez reklam a pauz; u krátkých videí polovinu délky), uloží ho do knihovny a historie. Analýza stojí kredity, proto se ve výchozím stavu **nespouští sama**: videa, ze kterých si chceš něco odnést, vybereš večer na stránce **Dnes**. Automatiku zapneš `AUTO_ANALYZE_DAILY_LIMIT` (např. 3 za 24 h); pak se spustí jen když video patří k tématu **učení** (podle Přehledu), viděl jsi aspoň **polovinu nebo 10 minut**, video má **3 až 45 minut** (`AUTO_ANALYZE_MAX_MINUTES`) a nevyčerpal jsi limit. Ikonka rozšíření ukazuje `…` (analyzuje se), `✓` (hotovo), `max` (denní limit), `off` (server neběží); okno rozšíření i důvod, proč se video neanalyzovalo.
 
 Instalace (Chrome, Edge, Brave, Arc): `chrome://extensions` → zapnout **Režim pro vývojáře** → **Načíst rozbalené** → vybrat složku `extension`. Server musí běžet (`npm start`).
 
-- Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 3 za 24 h). Za limitem se video jen uloží do knihovny a analyzovat ho jde tlačítkem.
+- Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 0 = vypnuto). Bez analýzy se video jen uloží do knihovny a vybrat ho jde na stránce Dnes nebo tlačítkem.
 - Shorts jsou ve výchozím stavu vypnuté; práh, Shorts a adresu serveru změníš v okně rozšíření.
 - Funguje jen v prohlížeči na počítači, kde běží server. Videa z mobilu nebo TV doplní denní synchronizace účtu (níže).
 - Rozšíření posílá jen ID, název a kanál sledovaného videa, a jen na `127.0.0.1`/`localhost`.
 
-## Připojení účtu YouTube (automatická analýza nových videí)
+## Připojení účtu YouTube (import nových zhlédnutí)
 
-Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie a **nově zhlédnutá videa** (od okamžiku připojení) analyzuje, ale jen ta z témat učení. Stará historie se automaticky neanalyzuje.
+Po připojení si server jednou za 24 h vyžádá od Google novou aktivitu na YouTube (Data Portability API), uloží ji do historie, takže se objeví i videa z mobilu nebo TV. S `AUTO_ANALYZE_DAILY_LIMIT` > 0 navíc **nově zhlédnutá videa** (od okamžiku připojení) z témat učení analyzuje sama; ve výchozím stavu ne. Stará historie se automaticky neanalyzuje.
 
-**Cena analýzy.** Většinu ceny tvoří obraz videa. Video, které si vybereš sám (tlačítko Analyzovat, vložený odkaz, Doplnit znalosti), model vidí celé, snímek po vteřině. Automatická analýza (rozšíření, připojený účet) vidí jeden snímek za 5 sekund (`ANALYSIS_FPS=0.2`); řeč slyší celou, takže shrnutí, poznatky i časy zůstávají, jen popis obrazu je hrubší. Přemýšlení modelu je nastavené na `GEMINI_THINKING=low` (týká se i pojmenování témat a karet). `ANALYSIS_FPS=default` a `GEMINI_THINKING=default` vrátí plné nastavení. Skutečnou spotřebu tokenů ukazuje detail videa. Denní limit je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 3 videa za 24 h; `0` automatickou analýzu vypne).
+**Cena analýzy.** Většinu ceny tvoří obraz videa. Video, které si vybereš sám (tlačítko Analyzovat, vložený odkaz, Doplnit znalosti), model vidí celé, snímek po vteřině. Automatická analýza (rozšíření, připojený účet) vidí jeden snímek za 5 sekund (`ANALYSIS_FPS=0.2`); řeč slyší celou, takže shrnutí, poznatky i časy zůstávají, jen popis obrazu je hrubší. Přemýšlení modelu je nastavené na `GEMINI_THINKING=low` (týká se i pojmenování témat a karet). `ANALYSIS_FPS=default` a `GEMINI_THINKING=default` vrátí plné nastavení. Skutečnou spotřebu tokenů ukazuje detail videa. Denní limit automatické analýzy je `AUTO_ANALYZE_DAILY_LIMIT` (výchozí `0` = vypnuto).
 
 Jednorázové nastavení v Google Cloud Console (zhruba 10 minut):
 
