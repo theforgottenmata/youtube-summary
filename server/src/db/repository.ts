@@ -185,6 +185,12 @@ const EMBEDDING_TABLE: Record<SegmentEmbeddingKind, string> = {
   insight: 'segment_insight_embeddings',
 };
 
+/**
+ * Hudba podle názvu (Postgres regex, bez ohledu na velikost písmen): koncerty, covery, remixy,
+ * hosté (feat./ft.) a záznamy z O2 areny. „ft“ jen s tečkou, aby nechytal stopy („50 ft wall“).
+ */
+export const MUSIC_TITLE_PATTERN = String.raw`\m(cover|covers|koncert|koncertu|concert|remix|feat)\M|\mft\.|\mo2 ar[eé]n`;
+
 export interface RecentWatchRow {
   video_id: string;
   youtube_id: string;
@@ -986,21 +992,30 @@ export class Repository {
   }
 
   /**
-   * Videa zhlédnutá za posledních `hours` hodin (bez YouTube Music), nejnovější první, s tématem
-   * z aktuálního Přehledu a počtem jiných analyzovaných videí v tom tématu (kolik k tomu už máš).
+   * Videa zhlédnutá za posledních `hours` hodin, nejnovější první, s tématem z aktuálního
+   * Přehledu a počtem jiných analyzovaných videí v tom tématu (kolik k tomu už máš).
+   * Bez hudby: YouTube Music, kategorie Music (10) a názvy koncertů, coverů a remixů
+   * (ty mívají kategorii „Lidé a blogy“). Kolik hudby se vynechalo, vrací `musicSkipped`.
    */
-  async recentWatches(userId: string, hours: number): Promise<RecentWatchRow[]> {
+  async recentWatches(userId: string, hours: number): Promise<{ rows: RecentWatchRow[]; musicSkipped: number }> {
     const { rows } = await this.db.query<RecentWatchRow>(
       `with profile as (
          select id from overview_profiles where user_id = $1 order by created_at desc limit 1
        ),
-       recent as (
-         select we.video_id, max(we.watched_at) as last_watched_at, count(*)::int as watch_count
+       watched as (
+         select we.video_id, max(we.watched_at) as last_watched_at, count(*)::int as watch_count,
+                bool_or(coalesce(we.product, 'YouTube') = 'YouTube Music') as via_music_app
            from watch_events we
           where we.user_id = $1 and we.watched_at >= now() - make_interval(hours => $2)
-            and coalesce(we.product, 'YouTube') <> 'YouTube Music'
           group by we.video_id
-       )
+       ),
+       classified as (
+         select w.*, (w.via_music_app or coalesce(vd.category_id = '10', false) or coalesce(v.title, '') ~* $3) as is_music
+           from watched w
+           join videos v on v.id = w.video_id
+           left join video_details vd on vd.video_id = w.video_id
+       ),
+       recent as (select * from classified where not is_music)
        select v.id as video_id, v.youtube_id, v.title, v.channel_name, v.thumbnail_url,
               r.last_watched_at, r.watch_count,
               (v.current_analysis_run_id is not null) as analyzed,
@@ -1022,9 +1037,18 @@ export class Repository {
             limit 1
          ) t on true
         order by r.last_watched_at desc`,
-      [userId, hours],
+      [userId, hours, MUSIC_TITLE_PATTERN],
     );
-    return rows;
+    const skipped = await this.db.query<{ n: number }>(
+      `select count(distinct we.video_id)::int as n
+         from watch_events we
+         join videos v on v.id = we.video_id
+         left join video_details vd on vd.video_id = we.video_id
+        where we.user_id = $1 and we.watched_at >= now() - make_interval(hours => $2)
+          and (coalesce(we.product, 'YouTube') = 'YouTube Music' or vd.category_id = '10' or coalesce(v.title, '') ~* $3)`,
+      [userId, hours, MUSIC_TITLE_PATTERN],
+    );
+    return { rows, musicSkipped: skipped.rows[0]?.n ?? 0 };
   }
 
   /**

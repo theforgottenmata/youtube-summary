@@ -208,6 +208,8 @@ export interface TodayItem {
 export interface TodayResponse {
   hours: number;
   analyzerConfigured: boolean;
+  /** Kolik hudebních videí (klipy, koncerty, covery) se do výběru nedostalo. */
+  musicSkipped: number;
   items: TodayItem[];
 }
 

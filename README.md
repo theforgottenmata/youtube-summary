@@ -92,7 +92,7 @@ V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, 
 
 ## Dnes: večerní výběr
 
-Stránka **Dnes** ukáže videa zhlédnutá za posledních 24 h (nebo 3 dny / týden), nejnovější první, bez YouTube Music. U každého je téma z Přehledu a kolik rozborů k němu už máš, u analyzovaných souhrn, kolik z videa bylo pro tebe nové. Zaškrtneš videa, ze kterých si chceš něco odnést, a **Analyzovat do hloubky** je pošle do plné analýzy (snímek po vteřině). Videa sem přidává rozšíření prohlížeče (v1 jen počítač).
+Stránka **Dnes** ukáže videa zhlédnutá za posledních 24 h (nebo 3 dny / týden), nejnovější první, bez hudby (YouTube Music, kategorie Music a podle názvu koncerty, covery a remixy; kolik se vynechalo, stránka uvede). U každého je téma z Přehledu a kolik rozborů k němu už máš, u analyzovaných souhrn, kolik z videa bylo pro tebe nové. Zaškrtneš videa, ze kterých si chceš něco odnést, a **Analyzovat do hloubky** je pošle do plné analýzy (snímek po vteřině). Videa sem přidává rozšíření prohlížeče (v1 jen počítač).
 
 ## Co je pro tebe nové
 

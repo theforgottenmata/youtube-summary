@@ -139,16 +139,50 @@ test('večerní výběr: videa zhlédnutá za posledních 24 h, nejnovější pr
 
   const today = await api('/api/today');
   assert.equal(today.status, 200);
-  assert.deepEqual(today.body.items.map((i: any) => i.youtubeId), ['TODAYVIDEO2', 'TODAYVIDEO1'], 'nejnovější první');
-  const [second, first] = today.body.items;
-  assert.equal(second.analyzed, false);
-  assert.equal(second.lastRunStatus, 'failed');
-  assert.equal(second.watchCount, 1, 'YouTube Music se nepočítá');
+  assert.deepEqual(today.body.items.map((i: any) => i.youtubeId), ['TODAYVIDEO1'], 'video puštěné i v YouTube Music je hudba');
+  assert.equal(today.body.musicSkipped, 1);
+  const [first] = today.body.items;
   assert.equal(first.analyzed, true);
   assert.equal(first.watchCount, 1, 'zhlédnutí před 30 h je mimo okno');
   assert.equal(first.topic, null, 'bez Přehledu není téma');
   assert.equal(first.novelty, null, 'bez embedderu novost není');
 
+  await db.query(`delete from watch_events where video_id = $1 and product = 'YouTube Music'`, [other.body.video.id]);
+  const after = await api('/api/today');
+  assert.deepEqual(after.body.items.map((i: any) => i.youtubeId), ['TODAYVIDEO2', 'TODAYVIDEO1'], 'nejnovější první');
+  assert.equal(after.body.items[0].analyzed, false);
+  assert.equal(after.body.items[0].lastRunStatus, 'failed');
+
   const week = await api('/api/today?hours=48');
   assert.equal(week.body.items.find((i: any) => i.youtubeId === 'TODAYVIDEO1').watchCount, 2);
+});
+
+test('večerní výběr bez hudby: kategorie Music, koncerty a covery podle názvu, YouTube Music', async () => {
+  const ids: Record<string, string> = {};
+  for (const id of ['MUSICCLIP01', 'CONCERTO201', 'CLIMBFEET01', 'MUSICAPP001']) {
+    ids[id] = (await post('/api/imports', { url: `https://youtu.be/${id}` })).body.video.id;
+  }
+  await service.whenIdle();
+  const titles: Record<string, string> = {
+    MUSICCLIP01: 'Viktor Sheen – Syndrom',
+    CONCERTO201: 'BUKA - Gambit | Praha O2 Arena 5.12.2026',
+    CLIMBFEET01: 'Soloing a 50 ft wall – feature test',
+    MUSICAPP001: 'Podcast o tréninku',
+  };
+  for (const [yt, title] of Object.entries(titles)) await db.query(`update videos set title = $2 where id = $1`, [ids[yt], title]);
+  await db.query(`insert into video_details (video_id, available, category_id) values ($1, true, '10')`, [ids['MUSICCLIP01']]);
+  await db.query(
+    `insert into watch_events (user_id, video_id, watched_at, product) values
+       ('local', $1, now() - interval '5 minutes', 'YouTube'),
+       ('local', $2, now() - interval '6 minutes', 'YouTube'),
+       ('local', $3, now() - interval '7 minutes', 'YouTube'),
+       ('local', $4, now() - interval '8 minutes', 'YouTube Music')`,
+    [ids['MUSICCLIP01'], ids['CONCERTO201'], ids['CLIMBFEET01'], ids['MUSICAPP001']],
+  );
+
+  const today = await api('/api/today');
+  const shown = today.body.items.map((i: any) => i.youtubeId);
+  assert.ok(shown.includes('CLIMBFEET01'), '„50 ft“ ani „feature“ nejsou hudba');
+  for (const yt of ['MUSICCLIP01', 'CONCERTO201', 'MUSICAPP001']) assert.ok(!shown.includes(yt), `${yt} je hudba`);
+  assert.equal(today.body.musicSkipped, 3);
 });

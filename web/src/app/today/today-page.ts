@@ -53,7 +53,7 @@ const WINDOWS = [
       <p class="muted">Načítám…</p>
     } @else if (items()!.length === 0) {
       <p class="muted empty">
-        Za toto období tu nic není. Videa sem přidává rozšíření prohlížeče, jakmile video opravdu sleduješ.
+        Za toto období tu nic k výběru není. Videa sem přidává rozšíření prohlížeče, jakmile video opravdu sleduješ.
       </p>
     } @else {
       <ul class="list" aria-label="Zhlédnutá videa">
@@ -94,6 +94,9 @@ const WINDOWS = [
         }
       </ul>
     }
+    @if (musicSkipped() > 0) {
+      <p class="muted small skipped">Hudba se do výběru nepočítá ({{ musicSkipped() }} {{ musicSkipped() === 1 ? 'video' : musicSkipped() < 5 ? 'videa' : 'videí' }}).</p>
+    }
 
     @if (selected().size > 0) {
       <div class="bar" role="region" aria-label="Vybraná videa">
@@ -118,7 +121,8 @@ const WINDOWS = [
     .link { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; text-decoration: underline; }
     .link:hover { color: var(--fg); }
     .empty { margin-top: 1.5rem; }
-    .list { list-style: none; margin: 0 0 5rem; padding: 0; border-top: 1px solid var(--border); }
+    .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+    .skipped { margin: 0.75rem 0 5rem; }
     .row {
       display: grid; grid-template-columns: 1.25rem 96px 1fr auto; align-items: center; gap: 0.875rem;
       padding: 0.75rem 0.25rem; border-bottom: 1px solid var(--border);
@@ -155,6 +159,7 @@ export class TodayPage {
   protected readonly hours = signal<number>(24);
   protected readonly items = signal<TodayItem[] | null>(null);
   protected readonly analyzerConfigured = signal(true);
+  protected readonly musicSkipped = signal(0);
   protected readonly selected = signal<ReadonlySet<string>>(new Set());
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -220,6 +225,7 @@ export class TodayPage {
       const res = await this.#api.today(hours);
       if (this.hours() !== hours) return;
       this.items.set(res.items);
+      this.musicSkipped.set(res.musicSkipped);
       this.analyzerConfigured.set(res.analyzerConfigured);
       if (!res.analyzerConfigured) this.error.set('Analýza není nastavená: server nemá GEMINI_API_KEY.');
       if (res.items.some((i) => i.lastRunStatus === 'queued' || i.lastRunStatus === 'running')) {

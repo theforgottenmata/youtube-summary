@@ -673,7 +673,7 @@ export function createApp(options: AppOptions): Server {
 
     if (method === 'GET' && path === '/api/today') {
       const hours = Math.min(168, Math.max(1, Number(url.searchParams.get('hours')) || 24));
-      const rows = await repository.recentWatches(userId, hours);
+      const { rows, musicSkipped } = await repository.recentWatches(userId, hours);
       const items = await Promise.all(
         rows.map(async (r) => ({
           videoId: r.video_id,
@@ -689,7 +689,7 @@ export function createApp(options: AppOptions): Server {
           novelty: r.analyzed ? ((await search.novelty(userId, r.video_id))?.summary ?? null) : null,
         })),
       );
-      return send(res, 200, { hours, analyzerConfigured: service.analyzerConfigured, items });
+      return send(res, 200, { hours, analyzerConfigured: service.analyzerConfigured, musicSkipped, items });
     }
 
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})/novelty$`)))) {
