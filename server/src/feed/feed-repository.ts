@@ -68,13 +68,22 @@ export interface TopicQueryRow {
   found: number;
 }
 
+export type GoalWeight = 1 | 2 | 3;
+
 export interface LearningGoalRow {
   id: string;
   label: string;
   embedding: number[] | null;
   embedding_model: string | null;
+  /** 1 = zajímá mě, 2 = chci víc, 3 = priorita. */
+  weight: GoalWeight;
+  /** Název jako dotaz (stejný model jako `embedding_model`). */
+  query_embedding: number[] | null;
+  source_video_id: string | null;
   created_at: Date;
 }
+
+export type GoalStepAction = 'started' | 'skipped' | 'snoozed';
 
 const ITEM_COLUMNS = `id, youtube_id, source, title, channel_name, channel_id, description, published_at, duration_s,
   view_count::float8 as view_count, like_count::float8 as like_count, thumbnail_url, embedding::text as embedding,
@@ -417,25 +426,110 @@ export class FeedRepository {
   // --- vlastní vzdělávací cíle ------------------------------------------------------
 
   async goals(userId: string): Promise<LearningGoalRow[]> {
-    const { rows } = await this.#db.query<Omit<LearningGoalRow, 'embedding'> & { embedding: string | null }>(
-      `select id, label, embedding::text as embedding, embedding_model, created_at from learning_goals where user_id = $1 order by created_at`,
+    const { rows } = await this.#db.query<Omit<LearningGoalRow, 'embedding' | 'query_embedding'> & { embedding: string | null; query_embedding: string | null }>(
+      `select id, label, embedding::text as embedding, query_embedding::text as query_embedding, embedding_model, weight, source_video_id, created_at
+         from learning_goals where user_id = $1 order by weight desc, created_at`,
       [userId],
     );
-    return rows.map((r) => ({ ...r, embedding: r.embedding ? parseVector(r.embedding) : null }));
+    return rows.map((r) => ({
+      ...r,
+      embedding: r.embedding ? parseVector(r.embedding) : null,
+      query_embedding: r.query_embedding ? parseVector(r.query_embedding) : null,
+    }));
   }
 
   /** null, když cíl se stejným názvem už existuje. */
-  async addGoal(userId: string, label: string, embedding: number[], model: string): Promise<string | null> {
+  async addGoal(
+    userId: string,
+    label: string,
+    embedding: number[],
+    model: string,
+    options: { weight?: GoalWeight; sourceVideoId?: string | null } = {},
+  ): Promise<string | null> {
     const { rows } = await this.#db.query<{ id: string }>(
-      `insert into learning_goals (user_id, label, embedding, embedding_model) values ($1, $2, $3::vector, $4)
+      `insert into learning_goals (user_id, label, embedding, embedding_model, weight, source_video_id) values ($1, $2, $3::vector, $4, $5, $6)
        on conflict (user_id, label) do nothing returning id`,
-      [userId, label, vectorLiteral(embedding), model],
+      [userId, label, vectorLiteral(embedding), model, options.weight ?? 2, options.sourceVideoId ?? null],
     );
     return rows[0]?.id ?? null;
   }
 
+  async setGoalWeight(userId: string, id: string, weight: GoalWeight): Promise<boolean> {
+    const res = await this.#db.query(`update learning_goals set weight = $3 where user_id = $1 and id = $2`, [userId, id, weight]);
+    return (res.affectedRows ?? 0) > 0;
+  }
+
+  /** Embedding videa z knihovny (název, kanál, popis) pro cíl přidaný tlačítkem u videa. */
+  async videoEmbedding(videoId: string, model: string): Promise<number[] | null> {
+    const { rows } = await this.#db.query<{ embedding: string }>(
+      `select embedding::text as embedding from video_embeddings where video_id = $1 and model = $2`,
+      [videoId, model],
+    );
+    return rows[0] ? parseVector(rows[0].embedding) : null;
+  }
+
+  /** Podklad pro návrh názvu cíle: název, kanál a vyčištěný popis videa. */
+  async videoForGoal(userId: string, videoId: string): Promise<{ title: string | null; channel_name: string | null; summary: string | null } | null> {
+    const { rows } = await this.#db.query<{ title: string | null; channel_name: string | null; summary: string | null }>(
+      `select v.title, v.channel_name, vd.summary
+         from videos v
+         join library_items li on li.video_id = v.id and li.user_id = $1
+         left join video_details vd on vd.video_id = v.id
+        where v.id = $2`,
+      [userId, videoId],
+    );
+    return rows[0] ?? null;
+  }
+
+  // --- krok k cíli ----------------------------------------------------------------
+
+  async addStepEvent(userId: string, goalId: string, youtubeId: string, action: GoalStepAction): Promise<void> {
+    await this.#db.query(
+      `insert into goal_step_events (user_id, goal_id, youtube_id, action) values ($1, $2, $3, $4)`,
+      [userId, goalId, youtubeId, action],
+    );
+  }
+
+  /** Videa, která uživatel u cíle přeskočil nebo už pustil (znovu se nenabízí). */
+  async usedStepVideos(userId: string): Promise<Array<{ goal_id: string; youtube_id: string }>> {
+    const { rows } = await this.#db.query<{ goal_id: string; youtube_id: string }>(
+      `select distinct goal_id, youtube_id from goal_step_events where user_id = $1 and action in ('started', 'skipped')`,
+      [userId],
+    );
+    return rows;
+  }
+
+  /** Cíle odložené „dnes ne“ od `since`. */
+  async snoozedGoals(userId: string, since: Date): Promise<Set<string>> {
+    const { rows } = await this.#db.query<{ goal_id: string }>(
+      `select distinct goal_id from goal_step_events where user_id = $1 and action = 'snoozed' and created_at >= $2`,
+      [userId, since],
+    );
+    return new Set(rows.map((r) => r.goal_id));
+  }
+
+  /** Za posledních `since`: kolik kroků uživatel pustil a kolik z nich opravdu zhlédl (rozšíření). */
+  async stepProgress(userId: string, since: Date): Promise<Map<string, { started: number; watched: number }>> {
+    const { rows } = await this.#db.query<{ goal_id: string; started: number; watched: number }>(
+      `select e.goal_id, count(distinct e.youtube_id)::int as started,
+              count(distinct e.youtube_id) filter (where exists (
+                select 1 from watch_events we join videos v on v.id = we.video_id
+                 where we.user_id = $1 and v.youtube_id = e.youtube_id and we.watched_at >= e.created_at))::int as watched
+         from goal_step_events e
+        where e.user_id = $1 and e.action = 'started' and e.created_at >= $2
+        group by e.goal_id`,
+      [userId, since],
+    );
+    return new Map(rows.map((r) => [r.goal_id, { started: r.started, watched: r.watched }]));
+  }
+
+  async saveGoalQueryEmbedding(id: string, embedding: number[]): Promise<void> {
+    await this.#db.query(`update learning_goals set query_embedding = $2::vector where id = $1`, [id, vectorLiteral(embedding)]);
+  }
+
   async saveGoalEmbedding(id: string, embedding: number[], model: string): Promise<void> {
-    await this.#db.query(`update learning_goals set embedding = $2::vector, embedding_model = $3 where id = $1`, [id, vectorLiteral(embedding), model]);
+    // Změna modelu: dotazový embedding taky zastaral, dopočítá se znovu.
+    await this.#db.query(`update learning_goals set embedding = $2::vector, embedding_model = $3, query_embedding = null where id = $1`, [id, vectorLiteral(embedding), model]);
   }
 
   async deleteGoal(userId: string, id: string): Promise<boolean> {

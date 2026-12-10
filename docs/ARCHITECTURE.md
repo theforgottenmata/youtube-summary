@@ -182,6 +182,12 @@ Druhá fáze, **z řeči** (`takeaways/speech.ts`): video z tématu učení (nej
 
 `cleanDescription` nechává matematické a měnové znaky („9b+“, „$25“); dřív je mazal a model pak psal „9b“.
 
+### 7e. Cíle a krok k cíli
+
+`learning_goals` rozšířené o `weight` (1–3), `source_video_id` a `query_embedding`. Zájem cíle ve feedu (`scoring.ts`, `TasteTopic.query`) i výběr kroku se měří podobností videa k **názvu cíle jako dotazu** (`embedQuery`, RETRIEVAL_QUERY), ne přebytkem nad průměrem: krátký název jako dokument se od ostatních textů skoro neliší. `goalMatch`: 0,64 = nic, 0,74 = plná shoda; krok od 0,68. Váha v zájmu 0,6 / 0,8 / 1. Cíl z videa: embedding (dokument) = normalizovaný součet názvu a `video_embeddings` videa; název navrhne model (záloha název videa).
+Krok (`FeedService.goals`): aktivní položky feedu 3–15 min, nezhlédnuté, ne puštěné ani přeskočené u cíle (`goal_step_events`), každé video jen k jednomu cíli; řazení `goalMatch + 0,3 × skóre`. Bez kroku → `#searchTopic` na pozadí (hodinový limit). Pokrok = puštěné kroky za 7 dní a z nich zhlédnuté (`watch_events` po puštění).
+**[fakt, 10. 12. 2026]** Skutečný feed: název jako dotaz – odpovídající videa 0,72–0,79, nesouvisející 0,57–0,60 (medián); jako dokument přebytek nad průměrem ~0 (AI cíle bez kroku i bez vlivu na feed).
+
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
 - Server bez přihlášení naslouchá jen na `127.0.0.1`.

@@ -94,6 +94,12 @@ V detailu tématu je **znalostní karta**: co z videí plyne, hlavní principy, 
 
 Stránka **Dnes** ukáže videa zhlédnutá za posledních 24 h (nebo 3 dny / týden), nejnovější první, bez hudby (YouTube Music, kategorie Music a podle názvu koncerty, covery a remixy; kolik se vynechalo, stránka uvede). U každého je téma z Přehledu a kolik rozborů k němu už máš, u analyzovaných souhrn, kolik z videa bylo pro tebe nové. Pod názvem je **věta z popisu**: nejkonkrétnější věc, kterou video podle názvu a popisu na YouTube přináší (jedno textové volání na 15 videí, ~300 tokenů na video; potřebuje `YOUTUBE_API_KEY` kvůli popisům). Když popis obsahuje jen odkazy, sponzory nebo upoutávku, stránka napíše, že nic konkrétního neříká – věta se nevymýšlí. U videí z **témat učení** s prázdným popisem si model video sám „poslechne“ (řeč celá, obraz skoro žádný): věta se štítkem **z řeči** a 3 hlavní myšlenky s časem. Stojí to ~2 tis. tokenů za minutu videa (asi třetina úsporné analýzy), jen u videí 3–45 min, která nejsou analyzovaná, a nejvýš `SPEECH_DAILY_LIMIT` videí za 24 h (výchozí 10, `0` vypne). Zaškrtneš videa, ze kterých si chceš něco odnést, a **Analyzovat do hloubky** je pošle do plné analýzy (snímek po vteřině). Videa sem přidává rozšíření prohlížeče (v1 jen počítač).
 
+## Cíle: čemu se chceš věnovat víc
+
+Stránka **Cíle** je pro témata, kterým se chceš věnovat, i když se k nim zatím nedostáváš (a proto nejsou v historii). Téma napíšeš sám, nebo u videa klikneš **Chci se tomu víc věnovat** (detail videa, řádek na Dnes): model navrhne název, ty ho upravíš. Každý cíl má váhu **Zajímá mě / Chci víc / Priorita**; řídí, jak silně cíl ovlivní feed a v jakém pořadí se k cílům hledají videa na YouTube.
+
+Proti odkládání: nahoře na stránce **Dnes** je **jen jeden krok** – krátké video (3–15 min) k nejdůležitějšímu cíli, které jsi ještě neviděl. **Pustit** ho otevře na YouTube, **Jiné video** nabídne další, **Dnes ne** cíl do zítřka odloží. Na stránce Cíle vidíš, kolik kroků jsi za týden udělal a kolik dokoukal (podle rozšíření). Když k cíli ve feedu žádné krátké video není, server ho na pozadí dohledá (nejvýš jednou za hodinu na cíl, 100 jednotek kvóty YouTube).
+
 ## Připomeň si a vyzkoušej
 
 Nahoře na stránce **Dnes** je učební smyčka nad zápisky:

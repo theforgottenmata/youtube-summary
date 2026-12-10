@@ -677,6 +677,37 @@ export function createApp(options: AppOptions): Server {
       });
     }
 
+    if (path === '/api/goals' || path.startsWith('/api/goals/')) {
+      const feed = options.feed;
+      if (!feed) throw new HttpError(503, 'FEED_NOT_CONFIGURED', 'Cíle potřebují feed (embeddingy).');
+      if (method === 'GET' && path === '/api/goals') return send(res, 200, await feed.goals(userId));
+      if (method === 'POST' && path === '/api/goals') {
+        const body = (await readJson(req)) as { label?: unknown; weight?: unknown; videoId?: unknown } | null;
+        await feed.addGoal(userId, body?.label, { weight: body?.weight, videoId: body?.videoId });
+        return send(res, 200, await feed.goals(userId));
+      }
+      if (method === 'GET' && path === '/api/goals/suggest') {
+        const videoId = url.searchParams.get('videoId') ?? '';
+        if (!new RegExp(`^${UUID}$`).test(videoId)) throw new HttpError(400, 'INVALID_VIDEO', 'Chybí ID videa.');
+        return send(res, 200, await feed.suggestGoal(userId, videoId));
+      }
+      if ((match = path.match(new RegExp(`^/api/goals/(${UUID})$`)))) {
+        if (method === 'PATCH') {
+          const body = (await readJson(req)) as { weight?: unknown } | null;
+          await feed.setGoalWeight(userId, match[1]!, body?.weight);
+          return send(res, 200, await feed.goals(userId));
+        }
+        if (method === 'DELETE') {
+          await feed.deleteGoal(userId, match[1]!);
+          return send(res, 200, await feed.goals(userId));
+        }
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/goals/(${UUID})/step$`)))) {
+        return send(res, 200, await feed.stepAction(userId, match[1]!, await readJson(req)));
+      }
+      throw new HttpError(404, 'NOT_FOUND', 'Neznámý endpoint.');
+    }
+
     if (path === '/api/learn' || path.startsWith('/api/learn/')) {
       const learn = options.learn;
       if (!learn) throw new HttpError(503, 'LEARN_NOT_CONFIGURED', 'Opakování není na serveru zapnuté.');

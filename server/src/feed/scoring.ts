@@ -11,6 +11,16 @@ export interface TasteTopic {
   current: boolean;
   /** Vzdělávací téma (true), zábava (false), neznámé (null). */
   learning?: boolean | null;
+  /**
+   * Cíl uživatele: název jako dotaz. Když je zadaný, shoda se měří přímo podobností k dotazu
+   * (`goalMatch`), ne přebytkem nad průměrem – krátký název by jinak nevážil nic.
+   */
+  query?: number[] | null;
+}
+
+/** Shoda videa s cílem (dotaz): 0,64 a méně = nic, 0,74 a víc = plná (kalibrace 10. 12. 2026). */
+export function goalMatch(sim: number): number {
+  return Math.max(0, Math.min(1, (sim - 0.64) / 0.1));
 }
 
 export interface ChannelTaste {
@@ -72,7 +82,11 @@ export function scoreItem(
     const base = ctx.mean ? dot(vec, ctx.mean) : null;
     for (const t of ctx.topics) {
       const sim = dot(vec, t.centroid);
-      const match = base === null ? relevance(sim) : clamp01((sim - base) / EXCESS_FULL) * Math.min(1, relevance(sim) * 2);
+      const match = t.query
+        ? goalMatch(dot(vec, t.query))
+        : base === null
+          ? relevance(sim)
+          : clamp01((sim - base) / EXCESS_FULL) * Math.min(1, relevance(sim) * 2);
       const value = match * (0.6 + 0.4 * t.weight);
       if (value > interest) {
         interest = value;

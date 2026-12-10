@@ -6,6 +6,8 @@ import { StatusBadge } from '../core/status-badge';
 import { formatTime, hideImage } from '../core/format';
 import type { TodayItem } from '../core/api.types';
 import { LearnPanel } from './learn-panel';
+import { TodayGoal } from '../goals/today-goal';
+import { GoalButton } from '../goals/goal-button';
 
 const POLL_MS = 4000;
 const WINDOWS = [
@@ -20,12 +22,13 @@ const WINDOWS = [
  */
 @Component({
   selector: 'app-today-page',
-  imports: [DatePipe, RouterLink, StatusBadge, LearnPanel],
+  imports: [DatePipe, RouterLink, StatusBadge, LearnPanel, TodayGoal, GoalButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <span class="eyebrow">Tvůj den s YouTube</span>
     <h1>Dnes</h1>
 
+    <app-today-goal />
     <app-learn-panel />
 
     <h2 class="pick-title">Co sis pustil</h2>
@@ -100,6 +103,7 @@ const WINDOWS = [
               } @else if (takeawaysPending() > 0) {
                 <span class="takeaway none small">Čtu popis…</span>
               }
+              <app-goal-button class="goal-btn" [videoId]="item.videoId" [compact]="true" />
               <span class="hint small">
                 @if (item.novelty; as n) {
                   <span class="nv" [class]="'nv lvl-' + n.level">{{ noveltyLabel[n.level] }}</span>
@@ -163,6 +167,7 @@ const WINDOWS = [
     .title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; text-decoration: none; }
     .title:hover { color: var(--accent); }
     .hint { color: var(--muted); }
+    .goal-btn { order: 10; margin-top: 0.125rem; }
     .takeaway { font-size: 0.875rem; line-height: 1.4; margin: 0.125rem 0; padding-left: 0.625rem; border-left: 2px solid var(--accent); }
     .takeaway.none { color: var(--muted); border-left-color: var(--border); }
     .takeaway.speech { border-left-color: var(--ok); }
