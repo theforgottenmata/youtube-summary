@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { ApiService, errorMessage } from '../core/api.service';
-import { hideImage } from '../core/format';
+import { DatePipe } from '@angular/common';
+import { ago, hideImage, views } from '../core/format';
 import type { Goal, GoalsState, GoalWeight } from '../core/api.types';
 
 export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 'Chci víc', 3: 'Priorita' };
@@ -11,6 +12,7 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
  */
 @Component({
   selector: 'app-goal-step',
+  imports: [DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (goal().step; as v) {
@@ -25,7 +27,10 @@ export const WEIGHT_LABEL: Record<GoalWeight, string> = { 1: 'Zajímá mě', 2: 
           }
           <a class="title" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="act('started')">{{ v.title }}</a>
           <p class="muted small">
-            {{ v.channelName ?? '' }}@if (v.durationS) { · stačí {{ minutes(v.durationS) }} minut }
+            {{ v.channelName ?? '' }}
+            @if (v.viewCount !== null) { · {{ views(v.viewCount) }} zhlédnutí }
+            @if (v.publishedAt) { · <span [title]="'Vydáno ' + (v.publishedAt | date: 'd. M. y')">{{ ago(v.publishedAt) }}</span> }
+            @if (v.durationS) { · stačí {{ minutes(v.durationS) }} minut }
           </p>
           <div class="buttons">
             <a class="btn btn-primary" [href]="v.url" target="_blank" rel="noopener noreferrer" (click)="act('started')">Pustit</a>
@@ -68,6 +73,8 @@ export class GoalStep {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly hideImage = hideImage;
+  protected readonly views = views;
+  protected readonly ago = ago;
 
   protected minutes(s: number): number {
     return Math.max(1, Math.round(s / 60));
