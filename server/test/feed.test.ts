@@ -21,6 +21,7 @@ import { ConceptEmbedder, StubAnalyzer } from './helpers.ts';
 const USER = 'local';
 const NOW = new Date('2026-12-05T12:00:00Z');
 const DAY = 86_400_000;
+const HOUR_MS = 3_600_000;
 const CLIMB_CH = 'UCclimbclimbclimbclimbcl'; // 24 znaků
 const MONEY_CH = 'UCmoneymoneymoneymoneymo';
 const COOK_CH = 'UCcookcookcookcookcookco';
@@ -196,6 +197,7 @@ describe('pomocné funkce', () => {
   test('důvody kroku: stupeň shody, délka, popularita, lajky, stáří, známý kanál', () => {
     const base = { duration_s: 540, view_count: 250_000, like_count: 12_000, published_at: new Date(NOW.getTime() - 10 * DAY), reasons: ['Kanál, který často sleduješ'] };
     assert.deepEqual(stepReasons(base as never, 0.78, NOW), ['přesně k cíli', 'jen 9 min', 'populární', 'hodně lajků', 'nové', 'kanál, který sleduješ']);
+    assert.ok(stepReasons({ ...base, duration_s: 41 * 60 } as never, 0.78, NOW).includes('41 min'), 'dlouhé video bez „jen“');
     const plain = { duration_s: null, view_count: 500, like_count: null, published_at: new Date(NOW.getTime() - 400 * DAY), reasons: [] };
     assert.deepEqual(stepReasons(plain as never, 0.69, NOW), ['souvisí s cílem']);
   });
@@ -517,6 +519,42 @@ describe('cíle: váha, přidání z videa a krok k cíli', () => {
     assert.equal(reweighted.goals.find((g) => g.id === etf.id)!.weight, 3);
     await assert.rejects(feed.stepAction(USER, etf.id, { youtubeId: 'x', action: 'started' }), /ID videa/);
     await assert.rejects(feed.stepAction(USER, etf.id, { youtubeId: 'FILMING0002', action: 'hotovo' }), /Akce/);
+  });
+
+  test('👍 / 👎 u cíle: víc podobných i bez cíle v názvu, podobné 👎 pryč, 👍 i do feedu, hledání podle 👍', async () => {
+    const queries = { topics: [{ index: 0, queries: ['filming for beginners'] }] };
+    const { feed, yt } = await setup([modelResponse(queries), modelResponse({ topics: [{ index: 0, queries: ['hangboard training'] }] })]);
+    await feed.addGoal(USER, 'natáčení videí', { weight: 2 });
+    await feed.refresh(USER);
+    const before = (await feed.goals(USER)).goals[0]!;
+    const ids = before.videos.map((v) => v.youtubeId);
+    assert.ok(ids.includes('FILMING0001') && ids.includes('FILMING0002'), 'seznam, ne jen jeden krok (i delší videa)');
+    assert.ok(!ids.some((id) => id.startsWith('NEWCLIMB')), 'lezení k natáčení nepatří');
+
+    // 👍 lezeckému videu → k cíli přibudou podobná (lezení) i bez slova „natáčení“.
+    const climb = (await feed.list(USER)).items.find((i) => i.youtubeId === 'NEWCLIMB001')!;
+    const liked = (await feed.rateGoalVideo(USER, before.id, climb.id, 'like')).goals[0]!;
+    assert.deepEqual(liked.liked.map((l) => l.youtubeId), ['NEWCLIMB001']);
+    const other = liked.videos.find((v) => v.youtubeId === 'NEWCLIMB002');
+    assert.ok(other, 'podobné 👍 videu je teď u cíle');
+    assert.ok(other!.why.includes('podobné videím, která tě zajímají'));
+    assert.equal((await feed.list(USER)).items.find((i) => i.youtubeId === 'NEWCLIMB001')?.status ?? 'liked', 'liked', '👍 se propíše do feedu');
+
+    // 👎 videu 0002 (lezení) → podobné lezecké vypadnou.
+    const disliked = (await feed.rateGoalVideo(USER, before.id, other!.id, 'dislike')).goals[0]!;
+    assert.ok(!disliked.videos.some((v) => v.youtubeId.startsWith('NEWCLIMB')), 'blízko 👎 pryč');
+    assert.equal(disliked.dislikedCount, 1);
+    await assert.rejects(feed.rateGoalVideo(USER, before.id, other!.id, 'super'), /like, dislike/);
+
+    // Hledání k cíli: dotazy podle 👍 (hodinový limit).
+    const searches = yt.calls.filter((c) => c === 'search').length;
+    now = new Date(NOW.getTime() + 2 * HOUR_MS);
+    const found = await feed.searchGoal(USER, before.id);
+    assert.ok(found.searched, 'hledání proběhlo');
+    assert.equal(yt.calls.filter((c) => c === 'search').length, searches + 1);
+    const again = await feed.searchGoal(USER, before.id);
+    assert.equal(again.searched, null);
+    assert.match(again.note ?? '', /za hodinu/);
   });
 
   test('z videa: model navrhne název, cíl vychází z názvu i obsahu videa', async () => {

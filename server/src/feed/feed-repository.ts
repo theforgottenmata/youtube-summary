@@ -481,6 +481,33 @@ export class FeedRepository {
     return rows[0] ?? null;
   }
 
+  // --- hodnocení videí u cíle --------------------------------------------------------
+
+  async setGoalFeedback(userId: string, goalId: string, item: { youtube_id: string; title: string; embedding: number[] }, value: 1 | -1 | 0): Promise<void> {
+    if (value === 0) {
+      await this.#db.query(`delete from goal_video_feedback where user_id = $1 and goal_id = $2 and youtube_id = $3`, [userId, goalId, item.youtube_id]);
+      return;
+    }
+    await this.#db.query(
+      `insert into goal_video_feedback (user_id, goal_id, youtube_id, title, embedding, value) values ($1, $2, $3, $4, $5::vector, $6)
+       on conflict (goal_id, youtube_id) do update set value = excluded.value, created_at = now()`,
+      [userId, goalId, item.youtube_id, item.title, vectorLiteral(item.embedding), value],
+    );
+  }
+
+  async goalFeedback(userId: string): Promise<Array<{ goal_id: string; youtube_id: string; title: string; embedding: number[]; value: 1 | -1 }>> {
+    const { rows } = await this.#db.query<{ goal_id: string; youtube_id: string; title: string; embedding: string; value: 1 | -1 }>(
+      `select goal_id, youtube_id, title, embedding::text as embedding, value from goal_video_feedback where user_id = $1 order by created_at desc`,
+      [userId],
+    );
+    return rows.map((r) => ({ ...r, embedding: parseVector(r.embedding) }));
+  }
+
+  /** Dotazy k cíli se znovu navrhnou (s 👍 videi jako příklady). */
+  async deleteTopicQueriesFor(userId: string, label: string): Promise<void> {
+    await this.#db.query(`delete from feed_topic_queries where user_id = $1 and topic_label = $2`, [userId, label]);
+  }
+
   // --- krok k cíli ----------------------------------------------------------------
 
   async addStepEvent(userId: string, goalId: string, youtubeId: string, action: GoalStepAction): Promise<void> {

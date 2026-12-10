@@ -702,6 +702,13 @@ export function createApp(options: AppOptions): Server {
           return send(res, 200, await feed.goals(userId));
         }
       }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/goals/(${UUID})/videos/(${UUID})$`)))) {
+        const body = (await readJson(req)) as { value?: unknown } | null;
+        return send(res, 200, await feed.rateGoalVideo(userId, match[1]!, match[2]!, body?.value));
+      }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/goals/(${UUID})/search$`)))) {
+        return send(res, 200, await feed.searchGoal(userId, match[1]!));
+      }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/goals/(${UUID})/step$`)))) {
         return send(res, 200, await feed.stepAction(userId, match[1]!, await readJson(req)));
       }

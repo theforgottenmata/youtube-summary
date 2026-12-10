@@ -43,7 +43,7 @@ Server: 149 automatických testů (`npm test`) a typová kontrola (`npm run type
 | **Dnes:** zhlédnutá videa za 24 h / 3 dny / týden, téma a počet rozborů, souhrn novosti, výběr k plné analýze; bez hudby (YouTube Music, kategorie Music, koncerty/covery/remixy podle názvu) | HTTP testy; skutečná data (týden: 69 videí, 22 hudebních vyřazeno, žádné omylem); Playwright (desktop, mobil) |
 | **Připomeň si:** 0–4 otázky na zápisek od modelu (záloha z pojmů), Leitner 1/3/7/16/35 dní, max. 5 za 12 h, odkaz na čas ve videu | integrační + HTTP testy; 6 skutečných zápisků (otázky na principy, cover písně bez otázek); po restartu 71 otázek z 20 zápisků |
 | **Vyzkoušej:** body ze zápisků (max. 2 z videa), zkusím → po 7 dnech „Zkusil jsi to?“ → výsledek | integrační + HTTP testy; Playwright |
-| **Cíle:** váha (zajímá mě / chci víc / priorita), přidání z videa s návrhem názvu, krok k cíli na Dnes (3–15 min, pustit / jiné / dnes ne), pokrok za týden, dohledání videí k cíli | integrační testy; skutečný feed (3 cíle → správné kroky k AI novinkám, AI nástrojům i tréninku prstů); Playwright |
+| **Cíle:** seznam videí k cíli s 👍/👎 (učení podle hodnocení, 👍 i do feedu), „Najít další videa“, váha (zajímá mě / chci víc / priorita), přidání z videa s návrhem názvu, krok k cíli na Dnes (3–15 min, pustit / jiné / dnes ne), pokrok za týden, dohledání videí k cíli | integrační testy; skutečný feed (3 cíle → správné kroky k AI novinkám, AI nástrojům i tréninku prstů); Playwright |
 | **Věta z popisu** (dávka 15 videí, nevymýšlí se) a **věta z řeči** (témata učení s prázdným popisem, 3–45 min, max. 10 za 24 h) | integrační testy; skutečná data po restartu (týden: 16 z popisu, 6 z řeči) |
 
 ## Měření na skutečných datech (10. 12. 2026)
