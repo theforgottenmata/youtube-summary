@@ -81,13 +81,23 @@ const RUN = {
   failed: ['Analýza selhala', 'bad'],
 };
 
+/** Zeptá se content scriptu na video; undefined = v záložce žádný neběží. */
+function ask(tabId) {
+  return chrome.tabs.sendMessage(tabId, { type: 'current' }).catch(() => undefined);
+}
+
 /** Aktuální video v aktivní záložce (zeptá se content scriptu na YouTube). */
 async function detect() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   view.tabId = tab?.id ?? null;
   let current = null;
   if (view.tabId !== null) {
-    current = await chrome.tabs.sendMessage(view.tabId, { type: 'current' }).catch(() => null);
+    current = await ask(view.tabId);
+    if (current === undefined && /^https:\/\/(www|m)\.youtube\.com\//.test(tab.url ?? '')) {
+      // Záložka YouTube bez skriptu (otevřená před aktualizací rozšíření): vložit a zeptat se znovu.
+      await chrome.scripting.executeScript({ target: { tabId: view.tabId }, files: ['content.js'] }).catch(() => {});
+      current = await ask(view.tabId);
+    }
   }
   show(current?.youtubeId ?? null, current?.title ?? null);
 }
@@ -105,7 +115,6 @@ async function render() {
   const id = view.youtubeId;
   if (!id) {
     root.replaceChildren(
-      h('h1', {}, 'Knowledge Engine'),
       h('p', { class: 'muted' }, 'Otevři video na YouTube. Tady uvidíš, o čem je, a v přehrávači se přeskočí úvod, sponzor a závěr.'),
     );
     return;
@@ -291,7 +300,7 @@ function renderRecent(recent) {
     ...recent.map((entry) => {
       const href = entry.videoId ? `${settings.serverUrl}/videos/${entry.videoId}` : `https://www.youtube.com/watch?v=${entry.youtubeId}`;
       const [text, cls] = LABEL[entry.state] ?? [entry.state ?? 'Uloženo', 'muted'];
-      const meta = text + (entry.segments ? ` · ${entry.segments} segmentů` : '') + (entry.limit ? ` · dnes ${entry.limit}` : '');
+      const meta = text + (entry.segments ? ` · ${entry.segments} segmentů` : '') + (entry.limit && !entry.limit.endsWith('/0') ? ` · dnes ${entry.limit}` : ''); // /0 = automatika vypnutá
       return h('li', {}, h('a', { href, target: '_blank' }, entry.title || entry.youtubeId), h('div', { class: `small ${cls}` }, meta));
     }),
   );

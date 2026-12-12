@@ -3,6 +3,16 @@ import { loadSettings } from './settings.js';
 // Klik na ikonku rozšíření otevře boční panel (místo vyskakovacího okna).
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 
+// Po instalaci nebo aktualizaci Chrome do už otevřených záložek nový content script nevloží:
+// bez toho by v nich nefungovalo přeskakování ani boční panel, dokud se stránka neobnoví.
+chrome.runtime.onInstalled.addListener(async () => {
+  const tabs = await chrome.tabs.query({ url: ['https://www.youtube.com/*', 'https://m.youtube.com/*'] });
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] }).catch(() => {});
+  }
+});
+
 const POLL_MS = 5000;
 const POLL_MAX_MS = 20 * 60_000;
 const HISTORY = 10;

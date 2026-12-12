@@ -1,6 +1,11 @@
 // Běží na youtube.com. Měří, jak dlouho se aktuální video opravdu přehrává (bez reklam,
 // pauz a přeskakování), a po překročení prahu ho jednou nahlásí (přes background.js).
 (() => {
+  // Po obnovení rozšíření tu může běžet starý skript bez spojení s rozšířením: zastavit ho.
+  window.__keStop?.();
+  const timers = [];
+  window.__keStop = () => timers.forEach(clearInterval);
+
   const DEFAULTS = { thresholdSeconds: 30, includeShorts: false, enabled: true, autoSkip: true };
   let settings = { ...DEFAULTS };
   chrome.storage.sync.get(Object.keys(DEFAULTS)).then((s) => (settings = { ...DEFAULTS, ...s }));
@@ -210,7 +215,7 @@
   });
 
   let lastAnnounced = null;
-  setInterval(() => {
+  timers.push(setInterval(() => {
     checkSkip();
     // Boční panel sleduje, které video se v záložce právě hraje.
     const id = currentVideo()?.id ?? null;
@@ -218,10 +223,10 @@
       lastAnnounced = id;
       void send({ type: 'video-changed', youtubeId: id });
     }
-  }, 300);
+  }, 300));
 
   addEventListener('pagehide', () => flush(current));
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && flush(current));
 
-  setInterval(tick, 1000);
+  timers.push(setInterval(tick, 1000));
 })();
