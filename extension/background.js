@@ -1,5 +1,8 @@
 import { loadSettings } from './settings.js';
 
+// Klik na ikonku rozšíření otevře boční panel (místo vyskakovacího okna).
+chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+
 const POLL_MS = 5000;
 const POLL_MAX_MS = 20 * 60_000;
 const HISTORY = 10;
@@ -27,7 +30,7 @@ async function setBadge(tabId, kind) {
   }
 }
 
-/** Posledních pár nahlášených videí pro popup. */
+/** Posledních pár nahlášených videí pro boční panel. */
 async function remember(entry) {
   const { recent = [] } = await chrome.storage.local.get('recent');
   const next = [entry, ...recent.filter((e) => e.youtubeId !== entry.youtubeId)].slice(0, HISTORY);
@@ -74,7 +77,7 @@ async function report(payload, tabId) {
 
 /**
  * Čeká na dokončení analýzy, aby ikonka ukázala ✓. Když ho Chrome přesto ukončí, stav
- * v okně dorovná popup.js (refreshStale) dotazem na server.
+ * v bočním panelu dorovná sidepanel.js (refreshStale) dotazem na server.
  */
 async function poll(serverUrl, entry, tabId) {
   const deadline = Date.now() + POLL_MAX_MS;

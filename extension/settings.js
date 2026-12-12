@@ -1,4 +1,4 @@
-// Společné výchozí nastavení (načítá ho background i popup).
+// Společné výchozí nastavení (načítá ho background i boční panel).
 export const DEFAULTS = {
   serverUrl: 'http://127.0.0.1:3000',
   /** Po kolika sekundách skutečného přehrávání se video nahlásí (u krátkých videí nejvýš polovina délky). */

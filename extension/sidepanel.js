@@ -1,6 +1,6 @@
 // Boční panel vedle YouTube: o čem video je (náhled), přínos, novost a stav analýzy.
 // Klik na čas posune přehrávač YouTube v záložce; přeskakování dělá content.js.
-import { loadSettings } from './settings.js';
+import { DEFAULTS, loadSettings, normalizeServerUrl } from './settings.js';
 
 const settings = await loadSettings();
 const root = document.getElementById('root');
@@ -250,8 +250,116 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
   if (area === 'sync' && changes.serverUrl) {
     settings.serverUrl = changes.serverUrl.newValue;
+    void checkServer();
     void render();
   }
 });
 
+// --- stav serveru, naposledy sledovaná videa, nastavení (dřív v okně rozšíření) ------------
+
+const LABEL = {
+  succeeded: ['Analýza hotová', 'ok'],
+  in_progress: ['Analyzuje se…', 'muted'],
+  started: ['Analyzuje se…', 'muted'],
+  failed: ['Analýza selhala', 'bad'],
+  waiting: ['Uloženo · analýza po zhlédnutí poloviny (nebo 10 min)', 'muted'],
+  skipped: ['Uloženo bez analýzy (zábava, Shorts nebo moc dlouhé)', 'muted'],
+  limit_reached: ['Denní limit vyčerpaný – uloženo bez analýzy', 'warn'],
+  disabled: ['Uloženo – analýzu vybereš večer na stránce Dnes', 'muted'],
+  not_configured: ['Server nemá GEMINI_API_KEY', 'warn'],
+  requesting: ['Spouštím analýzu…', 'muted'],
+  offline: ['Server neběží', 'bad'],
+};
+const BUSY = new Set(['in_progress', 'started', 'requesting']);
+const REQUEST_STALE_MS = 60_000;
+
+async function checkServer() {
+  const el = document.getElementById('server-state');
+  try {
+    const res = await fetch(`${settings.serverUrl}/api/health`);
+    el.textContent = res.ok ? 'server běží' : `chyba ${res.status}`;
+    el.className = `chip ${res.ok ? 'ok' : 'bad'}`;
+  } catch {
+    el.textContent = 'server neběží';
+    el.className = 'chip bad';
+  }
+}
+
+function renderRecent(recent) {
+  if (!recent?.length) return;
+  document.getElementById('recent').replaceChildren(
+    ...recent.map((entry) => {
+      const href = entry.videoId ? `${settings.serverUrl}/videos/${entry.videoId}` : `https://www.youtube.com/watch?v=${entry.youtubeId}`;
+      const [text, cls] = LABEL[entry.state] ?? [entry.state ?? 'Uloženo', 'muted'];
+      const meta = text + (entry.segments ? ` · ${entry.segments} segmentů` : '') + (entry.limit ? ` · dnes ${entry.limit}` : '');
+      return h('li', {}, h('a', { href, target: '_blank' }, entry.title || entry.youtubeId), h('div', { class: `small ${cls}` }, meta));
+    }),
+  );
+}
+
+/**
+ * „Analyzuje se…“ může zůstat viset, když Chrome ukončí background dřív, než analýza
+ * doběhne. Při otevření panelu se proto stav běžících analýz ověří na serveru.
+ */
+async function refreshStale(recent) {
+  if (!recent?.some((e) => BUSY.has(e.state))) return;
+  const next = await Promise.all(
+    recent.map(async (e) => {
+      if (!BUSY.has(e.state)) return e;
+      if (!e.videoId) return Date.now() - (e.at ?? 0) > REQUEST_STALE_MS ? { ...e, state: undefined } : e;
+      try {
+        const res = await fetch(`${settings.serverUrl}/api/videos/${e.videoId}`);
+        if (!res.ok) return e;
+        const detail = await res.json();
+        const run = detail.runs?.[0];
+        if (!run) return { ...e, state: undefined };
+        if (run.status === 'queued' || run.status === 'running') return e;
+        return { ...e, state: run.status === 'succeeded' ? 'succeeded' : 'failed', segments: detail.segments?.length ?? e.segments };
+      } catch {
+        return e;
+      }
+    }),
+  );
+  if (next.some((e, i) => e !== recent[i])) await chrome.storage.local.set({ recent: next });
+}
+
+const form = document.getElementById('settings');
+form.enabled.checked = settings.enabled;
+form.includeShorts.checked = settings.includeShorts;
+form.autoSkip.checked = settings.autoSkip;
+form.thresholdSeconds.value = settings.thresholdSeconds;
+form.serverUrl.value = settings.serverUrl;
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const saved = document.getElementById('saved');
+  const serverUrl = normalizeServerUrl(form.serverUrl.value);
+  if (!serverUrl) {
+    saved.textContent = 'Server musí být http://127.0.0.1:… nebo http://localhost:…';
+    return;
+  }
+  const threshold = Number(form.thresholdSeconds.value);
+  await chrome.storage.sync.set({
+    enabled: form.enabled.checked,
+    includeShorts: form.includeShorts.checked,
+    autoSkip: form.autoSkip.checked,
+    thresholdSeconds: Number.isFinite(threshold) && threshold >= 5 ? Math.round(threshold) : DEFAULTS.thresholdSeconds,
+    serverUrl,
+  });
+  saved.textContent = 'Uloženo.';
+  void checkServer();
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.recent) renderRecent(changes.recent.newValue);
+  if (area === 'sync' && changes.autoSkip) {
+    settings.autoSkip = changes.autoSkip.newValue;
+    form.autoSkip.checked = settings.autoSkip;
+    void render();
+  }
+});
+
+const initial = (await chrome.storage.local.get('recent')).recent;
+renderRecent(initial);
+void checkServer();
+void refreshStale(initial);
 await detect();

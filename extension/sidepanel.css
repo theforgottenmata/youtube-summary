@@ -41,3 +41,16 @@ a { color: var(--accent); }
 label.toggle { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .notice { padding: 8px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
 .error { color: #c2410c; }
+.top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.chip.ok { border-color: #16a34a; color: #16a34a; }
+.footer { margin-top: 22px; padding-top: 4px; border-top: 1px solid var(--border); }
+details.footer summary { cursor: pointer; color: var(--muted); margin-top: 10px; }
+.recent { gap: 0; }
+.recent li { padding: 6px 0; border-bottom: 1px solid var(--border); }
+.recent li:last-child { border-bottom: 0; }
+.recent a { color: inherit; text-decoration: none; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent a:hover { text-decoration: underline; }
+.ok { color: #16a34a; } .bad { color: #c2410c; } .warn { color: #a16207; }
+form { display: grid; gap: 8px; margin-top: 8px; }
+form input[type=number] { width: 64px; }
+form input[type=text] { width: 100%; box-sizing: border-box; }
