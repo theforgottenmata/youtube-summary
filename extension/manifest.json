@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Knowledge Engine – živá analýza YouTube",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Když na YouTube sleduješ video, pošle ho tvému lokálnímu serveru Knowledge Engine; video jde i ručně poslat k analýze.",
   "permissions": [
     "storage",

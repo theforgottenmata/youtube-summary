@@ -199,6 +199,7 @@ export class PreviewService {
    */
   prefetch(userId: string, youtubeIds: string[]): void {
     if (!this.#client || this.#autoDaily === 0) return;
+    // Chyba mimo jednotlivé video (databáze) se musí chytit: nezachycené odmítnutí by shodilo server.
     void (async () => {
       for (const id of youtubeIds) {
         if (!YOUTUBE_ID.test(id) || this.#pending.has(id) || (await this.#find(id))) continue;
@@ -214,7 +215,7 @@ export class PreviewService {
           this.#log('Náhled dopředu se nepodařil', { youtubeId: id, error: String(error) });
         }
       }
-    })();
+    })().catch((error: unknown) => this.#log('Příprava náhledů dopředu selhala', { error: String(error) }));
   }
 
   /** Která z videí už mají hotový náhled. */

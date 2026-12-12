@@ -45,7 +45,8 @@ export function ago(date: string | null, now = Date.now()): string {
 /** Počet zhlédnutí zkráceně: „1,2 mil.“, „850 tis.“. */
 export function views(n: number | null): string {
   if (n === null) return '';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace('.', ',')} mil.`;
+  // Od 999 500 už „1,0 mil.“ (jinak by vyšlo „1000 tis.“).
+  if (n >= 999_500) return `${(n / 1_000_000).toFixed(1).replace('.', ',')} mil.`;
   if (n >= 1000) return `${Math.round(n / 1000)} tis.`;
   return String(n);
 }
