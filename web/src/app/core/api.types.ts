@@ -612,3 +612,23 @@ export interface PreviewState {
   needsConfirm: boolean;
   estimatedTokens: number | null;
 }
+
+export interface UsageTotals {
+  calls: number;
+  inputTokens: number;
+  audioTokens: number;
+  videoTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  /** null = ceník není v prostředí serveru. */
+  usd: number | null;
+  czk: number | null;
+}
+export interface UsageReport {
+  days: number;
+  priced: boolean;
+  total: UsageTotals;
+  byKind: Array<{ kind: string; label: string } & UsageTotals>;
+  byDay: Array<{ date: string } & UsageTotals>;
+  untracked: string[];
+}

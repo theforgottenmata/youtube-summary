@@ -468,6 +468,15 @@ export class FeedRepository {
     return rows[0] ? parseVector(rows[0].embedding) : null;
   }
 
+  /** Video z knihovny uživatele podle YouTube ID (pro hodnocení k cíli z rozšíření). */
+  async libraryVideoByYoutubeId(userId: string, youtubeId: string): Promise<{ id: string; title: string | null } | null> {
+    const { rows } = await this.#db.query<{ id: string; title: string | null }>(
+      `select v.id, v.title from videos v join library_items li on li.video_id = v.id and li.user_id = $1 where v.youtube_id = $2`,
+      [userId, youtubeId],
+    );
+    return rows[0] ?? null;
+  }
+
   /** Podklad pro návrh názvu cíle: název, kanál a vyčištěný popis videa. */
   async videoForGoal(userId: string, videoId: string): Promise<{ title: string | null; channel_name: string | null; summary: string | null } | null> {
     const { rows } = await this.#db.query<{ title: string | null; channel_name: string | null; summary: string | null }>(

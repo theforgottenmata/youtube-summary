@@ -54,3 +54,13 @@ details.footer summary { cursor: pointer; color: var(--muted); margin-top: 10px;
 form { display: grid; gap: 8px; margin-top: 8px; }
 form input[type=number] { width: 64px; }
 form input[type=text] { width: 100%; box-sizing: border-box; }
+
+.goals { gap: 4px; }
+.goal { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }
+.goal-label { overflow: hidden; text-overflow: ellipsis; }
+.rate { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 2px 8px; cursor: pointer; filter: grayscale(1); opacity: .7; }
+.rate:hover { opacity: 1; filter: none; }
+.rate.on { filter: none; opacity: 1; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--surface)); }
+.linkish { background: none; border: 0; padding: 0; margin-top: 8px; color: var(--accent); cursor: pointer; font: inherit; }
+.goal-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.goal-form input { flex: 1 1 160px; font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }

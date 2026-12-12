@@ -12,5 +12,6 @@ export const routes: Routes = [
   { path: 'map', loadComponent: () => import('./map/map-page').then((m) => m.MapPage), title: 'Mapa témat' },
   { path: 'overview/:id', loadComponent: () => import('./overview/topic-page').then((m) => m.TopicPage), title: 'Téma' },
   { path: 'discover', loadComponent: () => import('./discover/discover-page').then((m) => m.DiscoverPage), title: 'Objevuj' },
+  { path: 'usage', loadComponent: () => import('./usage/usage-page').then((m) => m.UsagePage), title: 'Útrata' },
   { path: '**', redirectTo: '' },
 ];

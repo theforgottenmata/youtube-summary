@@ -31,6 +31,7 @@ import type {
   SimilarResponse,
   TodayResponse,
   VideoDetail,
+  UsageReport,
 } from './api.types';
 
 @Injectable({ providedIn: 'root' })
@@ -153,6 +154,10 @@ export class ApiService {
 
   feedSettings(): Promise<FeedSettings> {
     return firstValueFrom(this.#http.get<FeedSettings>('/api/feed/settings'));
+  }
+
+  usage(days: number): Promise<UsageReport> {
+    return firstValueFrom(this.#http.get<UsageReport>('/api/usage', { params: new HttpParams().set('days', days) }));
   }
 
   preview(youtubeId: string): Promise<PreviewState> {

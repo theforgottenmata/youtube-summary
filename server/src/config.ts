@@ -1,3 +1,4 @@
+import type { Prices } from './usage/usage-report.ts';
 import { fileURLToPath } from 'node:url';
 
 export interface Config {
@@ -28,6 +29,8 @@ export interface Config {
   autoAnalyzeDailyLimit: number;
   /** Max. náhledů připravených dopředu ke krokům k cílům za 24 h; 0 = jen na kliknutí. */
   previewAutoDaily: number;
+  /** Ceny za milion tokenů pro přehled útraty (PRICE_*); null = jen tokeny. */
+  prices: Prices | null;
   /** Max. automatických shrnutí z řeči za 24 h (témata učení, popis nic neříká); 0 = vypnuto. */
   speechDailyLimit: number;
   /** Nejdelší video k automatické analýze (min); delší jen ručně. */
@@ -73,9 +76,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     autoAnalyzeDailyLimit: nonNegativeInt(env['AUTO_ANALYZE_DAILY_LIMIT'], 0),
     speechDailyLimit: nonNegativeInt(env['SPEECH_DAILY_LIMIT'], 10),
     previewAutoDaily: nonNegativeInt(env['PREVIEW_AUTO_DAILY'], 6),
+    prices: prices(env),
     autoAnalyzeMaxMinutes: nonNegativeInt(env['AUTO_ANALYZE_MAX_MINUTES'], 45) || 45,
     syncIntervalMs: nonNegativeInt(env['SYNC_INTERVAL_MINUTES'], 10) * 60_000 || 10 * 60_000,
   };
+}
+
+/**
+ * Ceník z prostředí (USD za 1 M tokenů): PRICE_INPUT_USD_PER_M a PRICE_OUTPUT_USD_PER_M povinné,
+ * PRICE_AUDIO_USD_PER_M (výchozí = vstup) a USD_CZK volitelné. Bez nich útrata jen v tokenech.
+ */
+export function prices(env: NodeJS.ProcessEnv): Prices | null {
+  const num = (v: string | undefined) => {
+    const n = v === undefined || v.trim() === '' ? NaN : Number(v.replace(',', '.'));
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const inputPerM = num(env['PRICE_INPUT_USD_PER_M']);
+  const outputPerM = num(env['PRICE_OUTPUT_USD_PER_M']);
+  if (inputPerM === null || outputPerM === null) return null;
+  return { inputPerM, outputPerM, audioPerM: num(env['PRICE_AUDIO_USD_PER_M']) ?? inputPerM, usdToCzk: num(env['USD_CZK']) };
 }
 
 function nonNegativeInt(value: string | undefined, fallback: number): number {

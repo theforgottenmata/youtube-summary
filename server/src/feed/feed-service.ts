@@ -552,6 +552,45 @@ export class FeedService {
     return this.goals(userId);
   }
 
+  /** Cíle a jak u nich uživatel ohodnotil video podle YouTube ID (boční panel rozšíření). */
+  async goalsForYoutube(userId: string, youtubeId: string): Promise<Array<{ id: string; label: string; weight: number; value: -1 | 0 | 1 }>> {
+    const [goals, feedback] = await Promise.all([this.#repo.goals(userId), this.#repo.goalFeedback(userId)]);
+    return goals.map((g) => ({
+      id: g.id,
+      label: g.label,
+      weight: g.weight,
+      value: feedback.find((f) => f.goal_id === g.id && f.youtube_id === youtubeId)?.value ?? 0,
+    }));
+  }
+
+  /**
+   * 👍/👎 k cíli přímo z YouTube (rozšíření). Obsah videa vezme z feedu, jinak z knihovny,
+   * jinak aspoň z názvu (embedding názvu), aby šlo ohodnotit i video, které server ještě nezná.
+   */
+  async rateYoutubeForGoal(userId: string, goalId: string, youtubeId: string, rawValue: unknown, rawTitle?: unknown) {
+    const value = rawValue === 'like' ? 1 : rawValue === 'dislike' ? -1 : rawValue === 'clear' ? 0 : null;
+    if (value === null) throw new FeedError('INVALID_VALUE', 'Hodnocení musí být like, dislike, nebo clear.');
+    if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeId)) throw new FeedError('INVALID_VIDEO', 'Neplatné ID videa.');
+    const goal = (await this.#repo.goals(userId)).find((g) => g.id === goalId);
+    if (!goal) throw new FeedError('NOT_FOUND', 'Cíl neexistuje.', 404);
+    const embedder = this.#requireEmbedder();
+    const [item] = await this.#repo.findItemsByYoutubeIds(userId, [youtubeId]);
+    const video = item ? null : await this.#repo.libraryVideoByYoutubeId(userId, youtubeId);
+    const title = item?.title ?? video?.title ?? (typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 200) : '');
+    if (!title) throw new FeedError('NOT_FOUND', 'Video zatím neznám; pusť ho chvíli, ať se uloží.', 404);
+    const embedding =
+      item?.embedding ??
+      (video ? await this.#repo.videoEmbedding(video.id, embedder.model) : null) ??
+      (await embedder.embedDocuments([title]))[0]!;
+    await this.#repo.setGoalFeedback(userId, goalId, { youtube_id: youtubeId, title, embedding }, value);
+    if (value === 1) {
+      if (item) await this.feedback(userId, item.id, 'like');
+      const likes = (await this.#repo.goalFeedback(userId)).filter((f) => f.goal_id === goalId && f.value === 1).length;
+      if (likes === 2 || likes === 5 || likes === 10) await this.#repo.deleteTopicQueriesFor(userId, goal.label);
+    }
+    return this.goalsForYoutube(userId, youtubeId);
+  }
+
   /** „Najít další videa“: jedno hledání na YouTube k cíli (dotazy podle 👍 videí), hodinový limit. */
   async searchGoal(userId: string, goalId: string) {
     const youtube = this.#youtube;
