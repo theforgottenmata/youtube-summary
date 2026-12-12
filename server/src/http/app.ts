@@ -611,14 +611,15 @@ export function createApp(options: AppOptions): Server {
       const video = await repository.findVideoByYoutubeId(youtubeId);
       const goals = options.feed ? await options.feed.goalsForYoutube(userId, youtubeId) : [];
       if (!video || !(await repository.isInLibrary(userId, video.id))) {
-        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null, goals });
+        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null, goals, segments: [] });
       }
       const analysisRunId = video.current_analysis_run_id;
-      const [runs, takeaway, note, novelty] = await Promise.all([
+      const [runs, takeaway, note, novelty, segments] = await Promise.all([
         repository.listRuns(video.id),
         repository.findTakeaway(video.id),
         analysisRunId ? repository.findNoteForRun(analysisRunId) : null,
         analysisRunId ? search.novelty(userId, video.id).then((r) => r?.summary ?? null) : null,
+        analysisRunId ? repository.listEffectiveSegments(analysisRunId) : [],
       ]);
       return send(res, 200, {
         youtubeId,
@@ -634,6 +635,8 @@ export function createApp(options: AppOptions): Server {
         note: note ? noteDto(youtubeId, note) : null,
         novelty,
         goals,
+        // Části videa z analýzy (pro živé „Už zaznělo“ v panelu).
+        segments: segments.map((s) => ({ startS: s.start_s, endS: s.end_s, topic: s.topic, insight: s.insight })),
       });
     }
 

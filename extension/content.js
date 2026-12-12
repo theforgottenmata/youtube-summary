@@ -211,10 +211,95 @@
       reply(Boolean(video));
     } else if (message?.type === 'skips-updated') {
       void loadSkips(currentVideo()?.id ?? null);
+    } else if (message?.type === 'captions') {
+      const id = currentVideo()?.id;
+      if (!id) {
+        reply({ ok: false, reason: 'Žádné video.' });
+        return;
+      }
+      void captions(id).then(reply, (error) => reply({ ok: false, reason: String(error?.message ?? error) }));
+      return true; // odpověď asynchronně
     }
   });
 
+  // --- titulky (pro lokální průběžné shrnutí v panelu) -------------------------------------
+  // Zdarma ze stránky YouTube: nejdřív seznam stop z HTML videa a jejich JSON; když ho YouTube
+  // nepustí (bez tokenu vrací prázdno), přepis z panelu „Zobrazit přepis“ ve stránce.
+
+  async function captions(id) {
+    const fromApi = await captionsFromTracks(id).catch(() => null);
+    if (fromApi?.cues.length) return { ok: true, source: 'titulky', ...fromApi };
+    const fromPanel = await captionsFromTranscriptPanel();
+    if (fromPanel.length) return { ok: true, source: 'přepis ve stránce', language: null, cues: fromPanel };
+    return { ok: false, reason: 'Video nemá titulky, nebo je YouTube nepustil.' };
+  }
+
+  async function captionsFromTracks(id) {
+    const html = await (await fetch(`/watch?v=${id}`, { credentials: 'include' })).text();
+    const tracks = jsonArrayAfter(html, '"captionTracks":');
+    if (!tracks) return null;
+    // Ruční titulky před automatickými; čeština a angličtina napřed.
+    const rank = (t) => (t.kind === 'asr' ? 10 : 0) + (['cs', 'en'].includes(t.languageCode) ? 0 : 5);
+    const track = [...tracks].sort((a, b) => rank(a) - rank(b))[0];
+    if (!track?.baseUrl) return null;
+    const res = await fetch(`${track.baseUrl}&fmt=json3`, { credentials: 'include' });
+    const text = await res.text();
+    if (!text.trim()) return null;
+    const cues = (JSON.parse(text).events ?? [])
+      .filter((e) => e.segs)
+      .map((e) => ({ s: (e.tStartMs ?? 0) / 1000, text: e.segs.map((x) => x.utf8 ?? '').join('').replace(/\s+/g, ' ').trim() }))
+      .filter((c) => c.text);
+    return { language: track.languageCode ?? null, cues };
+  }
+
+  /** Pole JSON hned za značkou (párování závorek, řetězce s escapováním). */
+  function jsonArrayAfter(text, marker) {
+    const start = text.indexOf(marker);
+    if (start < 0 || text[start + marker.length] !== '[') return null;
+    let depth = 0;
+    let inString = false;
+    for (let i = start + marker.length; i < text.length; i++) {
+      const c = text[i];
+      if (inString) {
+        if (c === '\\') i++;
+        else if (c === '"') inString = false;
+      } else if (c === '"') inString = true;
+      else if (c === '[' || c === '{') depth++;
+      else if (c === ']' || c === '}') {
+        depth--;
+        if (depth === 0) return JSON.parse(text.slice(start + marker.length, i + 1));
+      }
+    }
+    return null;
+  }
+
+  function readTranscriptPanel() {
+    return [...document.querySelectorAll('ytd-transcript-segment-renderer')]
+      .map((el) => {
+        const stamp = el.querySelector('.segment-timestamp')?.textContent?.trim() ?? '';
+        const parts = stamp.split(':').map(Number);
+        const s = parts.reduce((acc, n) => acc * 60 + n, 0);
+        return { s, text: el.querySelector('.segment-text')?.textContent?.replace(/\s+/g, ' ').trim() ?? '' };
+      })
+      .filter((c) => c.text && Number.isFinite(c.s));
+  }
+
+  async function captionsFromTranscriptPanel() {
+    let cues = readTranscriptPanel();
+    if (cues.length) return cues;
+    // Otevřít „Zobrazit přepis“ v popisu videa (YouTube ho pak ukáže vpravo).
+    const button = document.querySelector('ytd-video-description-transcript-section-renderer button');
+    if (!button) return [];
+    button.click();
+    for (let i = 0; i < 20 && !cues.length; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      cues = readTranscriptPanel();
+    }
+    return cues;
+  }
+
   let lastAnnounced = null;
+  let lastTime = -1;
   timers.push(setInterval(() => {
     checkSkip();
     // Boční panel sleduje, které video se v záložce právě hraje.
@@ -222,6 +307,15 @@
     if (id !== lastAnnounced) {
       lastAnnounced = id;
       void send({ type: 'video-changed', youtubeId: id });
+    }
+    // Čas přehrávání pro „Už zaznělo“ v panelu (nejvýš jednou za sekundu, jen když se mění).
+    const { player, video: el } = media();
+    if (id && el && !player?.classList.contains('ad-showing')) {
+      const t = Math.floor(el.currentTime);
+      if (t !== lastTime) {
+        lastTime = t;
+        void send({ type: 'time', youtubeId: id, t });
+      }
     }
   }, 300));
 

@@ -206,4 +206,6 @@ test('stav videa podle YouTube ID (boční panel rozšíření)', async () => {
   assert.equal(state.body.takeaway.text, 'Krátké intervaly zvednou kondici.');
   assert.deepEqual(state.body.takeaway.points, [{ text: 'Interval 30 s', startS: 42 }]);
   assert.equal(state.body.novelty, null, 'bez embedderu novost není');
+  assert.equal(state.body.segments.length, 8, 'části z analýzy pro „Už zaznělo“');
+  assert.equal(typeof state.body.segments[0].insight, 'string');
 });
