@@ -31,6 +31,16 @@ export interface Config {
   previewAutoDaily: number;
   /** Ceny za milion tokenů pro přehled útraty (PRICE_*); null = jen tokeny. */
   prices: Prices | null;
+  /** Denní strop tokenů za model (GEMINI_DAILY_BUDGET_TOKENS); null = bez limitu. */
+  dailyBudgetTokens: number | null;
+  /** Denní strop v USD (GEMINI_DAILY_BUDGET_USD, jen s ceníkem); null = bez limitu. */
+  dailyBudgetUsd: number | null;
+  /** Složka se zálohami databáze. */
+  backupDir: string;
+  /** Kolik záloh nechat (nejstarší se mažou). */
+  backupKeep: number;
+  /** Jak často zálohovat (h); 0 = vypnuto. */
+  backupIntervalHours: number;
   /** Max. automatických shrnutí z řeči za 24 h (témata učení, popis nic neříká); 0 = vypnuto. */
   speechDailyLimit: number;
   /** Nejdelší video k automatické analýze (min); delší jen ručně. */
@@ -77,6 +87,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     speechDailyLimit: nonNegativeInt(env['SPEECH_DAILY_LIMIT'], 10),
     previewAutoDaily: nonNegativeInt(env['PREVIEW_AUTO_DAILY'], 6),
     prices: prices(env),
+    dailyBudgetTokens: dailyBudgetTokens(env['GEMINI_DAILY_BUDGET_TOKENS']),
+    dailyBudgetUsd: positiveNumber(env['GEMINI_DAILY_BUDGET_USD']),
+    backupDir: env['BACKUP_DIR'] ?? `${serverRoot}data/backups`,
+    backupKeep: nonNegativeInt(env['BACKUP_KEEP'], 7) || 7,
+    backupIntervalHours: nonNegativeInt(env['BACKUP_INTERVAL_HOURS'], 24),
     autoAnalyzeMaxMinutes: nonNegativeInt(env['AUTO_ANALYZE_MAX_MINUTES'], 45) || 45,
     syncIntervalMs: nonNegativeInt(env['SYNC_INTERVAL_MINUTES'], 10) * 60_000 || 10 * 60_000,
   };
@@ -122,4 +137,18 @@ function geminiThinking(value: string | undefined): string | null {
   if (!v) return 'low';
   if (v === 'default') return null;
   return ['low', 'medium', 'high', 'xhigh'].includes(v) ? v : 'low';
+}
+
+/** Výchozí 2 mil. tokenů denně (≈ 10–20 plných analýz); „off“ nebo 0 = bez limitu. */
+function dailyBudgetTokens(value: string | undefined): number | null {
+  const v = value?.trim().toLowerCase();
+  if (!v) return 2_000_000;
+  if (v === 'off' || v === '0') return null;
+  const n = Number(v.replaceAll('_', '').replaceAll(' ', ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 2_000_000;
+}
+
+function positiveNumber(value: string | undefined): number | null {
+  const n = value === undefined || value.trim() === '' ? NaN : Number(value.replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }

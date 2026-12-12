@@ -32,6 +32,7 @@ import type {
   TodayResponse,
   VideoDetail,
   UsageReport,
+  ActivityReport,
 } from './api.types';
 
 @Injectable({ providedIn: 'root' })
@@ -154,6 +155,15 @@ export class ApiService {
 
   feedSettings(): Promise<FeedSettings> {
     return firstValueFrom(this.#http.get<FeedSettings>('/api/feed/settings'));
+  }
+
+  /** Záznam vlastního používání; chyba se ignoruje (nesmí rušit práci v aplikaci). */
+  recordActivity(event: { kind: 'page'; page: string } | { kind: 'today_pick' }): void {
+    this.#http.post('/api/activity', event).subscribe({ error: () => undefined });
+  }
+
+  activity(days: number): Promise<ActivityReport> {
+    return firstValueFrom(this.#http.get<ActivityReport>('/api/activity', { params: new HttpParams().set('days', days) }));
   }
 
   usage(days: number): Promise<UsageReport> {

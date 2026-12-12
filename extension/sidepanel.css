@@ -64,3 +64,9 @@ form input[type=text] { width: 100%; box-sizing: border-box; }
 .linkish { background: none; border: 0; padding: 0; margin-top: 8px; color: var(--accent); cursor: pointer; font: inherit; }
 .goal-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .goal-form input { flex: 1 1 160px; font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
+
+.live { margin-top: 4px; }
+.point.now span { font-weight: 600; }
+.point.now .time { color: var(--accent); }
+.chunk { display: grid; grid-template-columns: 86px 1fr; gap: 6px; align-items: baseline; }
+.pre { white-space: pre-line; }

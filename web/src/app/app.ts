@@ -1,5 +1,15 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ApiService } from './core/api.service';
+
+/** Cesta routeru → stránka pro záznam používání (bez ID videí a témat). */
+function activityPage(url: string): string | null {
+  const path = url.split(/[?#]/)[0]!.split('/').filter(Boolean);
+  if (path.length === 0) return 'library';
+  const map: Record<string, string> = { videos: 'video', overview: path.length > 1 ? 'topic' : 'overview' };
+  const page = map[path[0]!] ?? path[0]!;
+  return ['today', 'goals', 'feed', 'library', 'map', 'overview', 'topic', 'discover', 'search', 'video', 'preview', 'usage'].includes(page) ? page : null;
+}
 
 @Component({
   selector: 'app-root',
@@ -77,4 +87,14 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
     main { max-width: 880px; margin: 0 auto; padding: clamp(1.5rem, 5vw, 3rem) clamp(1rem, 4vw, 2rem) 4rem; animation: fade-up 320ms var(--ease); }
   `,
 })
-export class App {}
+export class App {
+  constructor() {
+    const api = inject(ApiService);
+    const sub = inject(Router).events.subscribe((e) => {
+      if (!(e instanceof NavigationEnd)) return;
+      const page = activityPage(e.urlAfterRedirects);
+      if (page) api.recordActivity({ kind: 'page', page });
+    });
+    inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+  }
+}

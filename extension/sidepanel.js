@@ -6,7 +6,16 @@ const settings = await loadSettings();
 const root = document.getElementById('root');
 
 /** Záložka a video, které panel ukazuje. */
-const view = { tabId: null, youtubeId: null, title: null, busy: false, error: null, token: 0, goalForm: null, goalError: null };
+const view = {
+  tabId: null, youtubeId: null, title: null, busy: false, error: null, token: 0, goalForm: null, goalError: null,
+  /** Poslední data z serveru (pro živou sekci bez nového načítání). */
+  data: null,
+  /** Kde se video právě přehrává (sekundy), hlásí content script. */
+  t: 0,
+  liveEl: null,
+  /** Lokální průběžné shrnutí z titulků (Chrome AI). */
+  local: null,
+};
 
 /** Malý pomocník na DOM (bez innerHTML: texty z modelu a YouTube se jen vkládají jako text). */
 function h(tag, props = {}, ...children) {
@@ -109,6 +118,9 @@ function show(youtubeId, title) {
   view.error = null;
   view.goalForm = null;
   view.goalError = null;
+  view.data = null;
+  view.t = 0;
+  view.local = null;
   void render();
 }
 
@@ -136,7 +148,9 @@ async function render() {
     return;
   }
   if (token !== view.token) return; // mezitím jiné video
-  root.replaceChildren(...content(id, state, preview));
+  view.data = { state, preview: preview?.preview ?? null };
+  root.replaceChildren(...content(id, state, preview).filter(Boolean)); // null = vynechaná část
+  updateLive();
 }
 
 function content(id, state, previewState) {
@@ -158,6 +172,8 @@ function content(id, state, previewState) {
 
   const out = [h('h1', {}, title), meta ? h('p', { class: 'muted small' }, meta) : null, chips.length ? h('div', { class: 'chips' }, chips) : null];
 
+  view.liveEl = h('section', { class: 'live', 'aria-live': 'off' });
+  out.push(view.liveEl);
   out.push(...goalSection(id, state, title));
 
   if (state.takeaway) {
@@ -212,6 +228,143 @@ function content(id, state, previewState) {
   );
   if (!analyzed) out.push(h('p', { class: 'muted small' }, 'Plná analýza (obraz po vteřině): zápisek, segmenty, otázky na opakování. Stojí kredity Gemini.'));
   return out;
+}
+
+// --- Už zaznělo -----------------------------------------------------------------------------
+// Z uložené analýzy (části videa), jinak z náhledu (hlavní body), jinak z přínosu z řeči:
+// co proběhlo do aktuálního času. Nic nestojí. Bez nich lokální shrnutí z titulků (Chrome AI).
+
+function timedItems() {
+  const { state, preview } = view.data ?? {};
+  if (state?.segments?.length) return state.segments.map((s) => ({ startS: s.startS, text: s.topic ? `${s.topic}: ${s.insight}` : s.insight }));
+  const points = preview?.points?.filter((p) => p.startS !== null) ?? [];
+  if (points.length) return points.map((p) => ({ startS: p.startS, text: p.text }));
+  return (state?.takeaway?.points ?? []).filter((p) => p.startS !== null).map((p) => ({ startS: p.startS, text: p.text }));
+}
+
+function updateLive() {
+  const el = view.liveEl;
+  if (!el || !view.data) return;
+  const items = timedItems().sort((a, b) => a.startS - b.startS);
+  if (items.length) {
+    const past = items.filter((i) => i.startS <= view.t);
+    const next = items.find((i) => i.startS > view.t);
+    el.replaceChildren(
+      h('h2', {}, `Už zaznělo · ${fmt(view.t)}`),
+      past.length
+        ? h('ol', {}, past.map((p, i) => h('li', { class: `point${i === past.length - 1 ? ' now' : ''}` }, timeButton(p.startS), h('span', {}, p.text))))
+        : h('p', { class: 'muted small' }, 'Zatím nic – první bod přijde v ' + fmt(items[0].startS) + '.'),
+      // Na začátku už čas prvního bodu zazněl výš; jinak kolik ještě přijde.
+      ...(next && past.length ? [h('p', { class: 'muted small' }, `Ještě přijde ${items.filter((i) => i.startS > view.t).length}× · další v ${fmt(next.startS)}`)] : []),
+    );
+    return;
+  }
+  el.replaceChildren(h('h2', {}, `Už zaznělo · ${fmt(view.t)}`), ...localSection());
+}
+
+// --- lokální průběžné shrnutí (pokus) --------------------------------------------------------
+
+const LOCAL_EVERY_S = 90;
+const LOCAL_MAX_CHARS = 10_000;
+
+function localSection() {
+  const l = view.local;
+  if (!l) {
+    return [
+      h('p', { class: 'muted small' }, 'K videu nemám přehled. Můžu průběžně shrnovat titulky přímo v Chromu (vestavěná AI, zdarma, nic se neposílá ven).'),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary', onclick: () => void startLocal() }, 'Shrnovat průběžně (lokálně)')),
+    ];
+  }
+  const out = [];
+  if (l.chunks.length) {
+    out.push(h('ol', {}, l.chunks.map((c) => h('li', { class: 'chunk' }, h('button', { class: 'time', type: 'button', onclick: () => seek(c.fromS) }, `${fmt(c.fromS)}–${fmt(c.toS)}`), h('span', { class: 'pre' }, c.text)))));
+  }
+  out.push(h('p', { class: `small ${l.error ? 'error' : 'muted'}` }, l.error ?? l.status));
+  if (l.note) out.push(h('p', { class: 'muted small' }, l.note));
+  return out;
+}
+
+function setLocal(patch) {
+  view.local = { ...view.local, ...patch };
+  updateLive();
+}
+
+/** Spuštění na kliknutí (stažení modelu Chrome dovolí jen po akci uživatele). */
+async function startLocal() {
+  const id = view.youtubeId;
+  view.local = { status: 'Zjišťuji, jestli Chrome má vestavěnou AI…', error: null, note: null, chunks: [], cues: null, lastS: 0, busy: false, summarizer: null };
+  updateLive();
+  const Api = globalThis.Summarizer;
+  if (!Api) {
+    setLocal({ error: 'Tento Chrome vestavěnou AI (Summarizer API) nemá. Potřebuje Chrome 138+ na podporovaném počítači.' });
+    return;
+  }
+  const base = { type: 'key-points', format: 'plain-text', length: 'short', sharedContext: 'Průběžné shrnutí videa z YouTube podle titulků.' };
+  let options = null;
+  let availability = 'unavailable';
+  for (const lang of ['cs', 'en']) {
+    try {
+      availability = await Api.availability({ ...base, outputLanguage: lang });
+    } catch {
+      availability = 'unavailable';
+    }
+    if (availability !== 'unavailable') {
+      options = { ...base, outputLanguage: lang };
+      break;
+    }
+  }
+  if (!options) {
+    setLocal({ error: 'Vestavěná AI na tomto počítači není k dispozici (Chrome ji nepovolil – hardware nebo nastavení).' });
+    return;
+  }
+  setLocal({
+    status: availability === 'available' ? 'Spouštím model…' : 'Stahuji model do Chromu (jednou, může trvat několik minut)…',
+    note: options.outputLanguage === 'en' ? 'Shrnuje anglicky – češtinu vestavěná AI zatím neumí.' : null,
+  });
+  try {
+    const summarizer = await Api.create({
+      ...options,
+      monitor(m) {
+        m.addEventListener('downloadprogress', (e) => {
+          if (view.youtubeId === id && view.local) setLocal({ status: `Stahuji model: ${Math.round(e.loaded * 100)} %` });
+        });
+      },
+    });
+    if (view.youtubeId !== id) return summarizer.destroy?.();
+    setLocal({ summarizer, status: 'Načítám titulky…' });
+  } catch (error) {
+    setLocal({ error: `Model se nepodařilo spustit: ${error?.message ?? error}` });
+    return;
+  }
+  const res = view.tabId === null ? null : await chrome.tabs.sendMessage(view.tabId, { type: 'captions' }).catch(() => null);
+  if (view.youtubeId !== id) return;
+  if (!res?.ok) {
+    setLocal({ error: res?.reason ?? 'Titulky se nepodařilo načíst.' });
+    return;
+  }
+  setLocal({ cues: res.cues, status: `Titulky: ${res.cues.length} úseků (${res.source}${res.language ? ', ' + res.language : ''}). Shrnu každou 1,5 min přehrávání.` });
+  void stepLocal();
+}
+
+/** Další kus: text titulků od posledního shrnutí do aktuálního času → 1–3 body. */
+async function stepLocal() {
+  const l = view.local;
+  if (!l?.summarizer || !l.cues || l.busy || l.error) return;
+  if (view.t - l.lastS < LOCAL_EVERY_S && !(l.chunks.length === 0 && view.t >= 30)) return;
+  const toS = view.t;
+  const text = l.cues.filter((c) => c.s >= l.lastS && c.s < toS).map((c) => c.text).join(' ').slice(-LOCAL_MAX_CHARS);
+  if (text.length < 150) return;
+  const id = view.youtubeId;
+  l.busy = true;
+  setLocal({ status: 'Shrnuji…' });
+  try {
+    const summary = await l.summarizer.summarize(text);
+    if (view.youtubeId !== id || !view.local) return;
+    const cur = view.local;
+    setLocal({ chunks: [...cur.chunks, { fromS: cur.lastS, toS, text: summary.trim() }], lastS: toS, busy: false, status: `Další shrnutí v ${fmt(toS + LOCAL_EVERY_S)}.` });
+  } catch (error) {
+    setLocal({ busy: false, error: `Shrnutí selhalo: ${error?.message ?? error}` });
+  }
 }
 
 /**
@@ -342,6 +495,11 @@ chrome.tabs.onActivated.addListener(() => void detect());
 chrome.windows?.onFocusChanged?.addListener(() => void detect());
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (message?.type === 'video-changed' && sender.tab?.id === view.tabId) show(message.youtubeId, null);
+  if (message?.type === 'time' && sender.tab?.id === view.tabId && message.youtubeId === view.youtubeId) {
+    view.t = message.t;
+    updateLive();
+    void stepLocal();
+  }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.recent && view.youtubeId) {

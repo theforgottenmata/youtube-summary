@@ -24,6 +24,8 @@ import { LearnError, type LearnService } from '../learn/learn-service.ts';
 import type { TakeawayService } from '../takeaways/takeaway-service.ts';
 import { PreviewError, type PreviewService } from '../takeaways/preview-service.ts';
 import { usageReport, type Prices } from '../usage/usage-report.ts';
+import type { GeminiBudget } from '../usage/budget.ts';
+import type { ActivityLog } from '../usage/activity.ts';
 import { FeedError, type FeedService } from '../feed/feed-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
@@ -52,6 +54,10 @@ export interface AppOptions {
   takeaways?: TakeawayService | null;
   /** Náhled před puštěním (z řeči videa, na kliknutí). */
   previews?: PreviewService | null;
+  /** Denní rozpočet na model (stav do přehledu útraty). */
+  budget?: GeminiBudget | null;
+  /** Záznam vlastního používání (lokálně); bez něj se nic nezaznamenává. */
+  activity?: ActivityLog | null;
   /** Databáze pro přehled útraty (bez ní endpoint /api/usage není). */
   db?: PGlite | null;
   /** Ceny za milion tokenů (z prostředí); null = útrata jen v tokenech. */
@@ -605,14 +611,15 @@ export function createApp(options: AppOptions): Server {
       const video = await repository.findVideoByYoutubeId(youtubeId);
       const goals = options.feed ? await options.feed.goalsForYoutube(userId, youtubeId) : [];
       if (!video || !(await repository.isInLibrary(userId, video.id))) {
-        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null, goals });
+        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null, goals, segments: [] });
       }
       const analysisRunId = video.current_analysis_run_id;
-      const [runs, takeaway, note, novelty] = await Promise.all([
+      const [runs, takeaway, note, novelty, segments] = await Promise.all([
         repository.listRuns(video.id),
         repository.findTakeaway(video.id),
         analysisRunId ? repository.findNoteForRun(analysisRunId) : null,
         analysisRunId ? search.novelty(userId, video.id).then((r) => r?.summary ?? null) : null,
+        analysisRunId ? repository.listEffectiveSegments(analysisRunId) : [],
       ]);
       return send(res, 200, {
         youtubeId,
@@ -628,6 +635,8 @@ export function createApp(options: AppOptions): Server {
         note: note ? noteDto(youtubeId, note) : null,
         novelty,
         goals,
+        // Části videa z analýzy (pro živé „Už zaznělo“ v panelu).
+        segments: segments.map((s) => ({ startS: s.start_s, endS: s.end_s, topic: s.topic, insight: s.insight })),
       });
     }
 
@@ -638,11 +647,23 @@ export function createApp(options: AppOptions): Server {
       return send(res, 200, { goals: await options.feed.rateYoutubeForGoal(userId, match[2]!, match[1]!, body?.value, body?.title) });
     }
 
+    // Záznam vlastního používání: web hlásí otevřené stránky a výběr k analýze.
+    if (path === '/api/activity') {
+      const activity = options.activity;
+      if (!activity) throw new HttpError(503, 'ACTIVITY_NOT_CONFIGURED', 'Záznam používání není na serveru zapnutý.');
+      if (method === 'POST') {
+        if (!(await activity.recordClient(userId, await readJson(req)))) throw new HttpError(400, 'INVALID_ACTIVITY', 'Neznámá událost.');
+        return send(res, 200, { ok: true });
+      }
+      if (method === 'GET') return send(res, 200, await activity.report(userId, intParam(url.searchParams.get('days'), 7, 1, 90)));
+    }
+
     // Útrata za volání modelu (tokeny, s cenami z prostředí i USD/Kč).
     if (method === 'GET' && path === '/api/usage') {
       if (!options.db) throw new HttpError(503, 'USAGE_NOT_CONFIGURED', 'Přehled útraty není na serveru zapnutý.');
       const days = intParam(url.searchParams.get('days'), 7, 1, 90);
-      return send(res, 200, await usageReport(options.db, { days, prices: options.prices ?? null }));
+      const report = await usageReport(options.db, { days, prices: options.prices ?? null });
+      return send(res, 200, { ...report, budget: options.budget ? await options.budget.status() : null });
     }
 
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})$`)))) {
@@ -800,10 +821,15 @@ export function createApp(options: AppOptions): Server {
       }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/learn/cards/(${UUID})/review$`)))) {
         const body = (await readJson(req)) as { knew?: unknown } | null;
-        return send(res, 200, await learn.review(userId, match[1]!, body?.knew));
+        const result = await learn.review(userId, match[1]!, body?.knew);
+        await options.activity?.record(userId, 'recall', { knew: body?.knew === true });
+        return send(res, 200, result);
       }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/learn/actions/(${UUID})$`)))) {
-        return send(res, 200, await learn.updateAction(userId, match[1]!, await readJson(req)));
+        const body = await readJson(req);
+        const result = await learn.updateAction(userId, match[1]!, body);
+        await options.activity?.record(userId, 'action', { status: (body as { status?: unknown }).status });
+        return send(res, 200, result);
       }
       throw new HttpError(404, 'NOT_FOUND', 'Neznámý endpoint.');
     }

@@ -39,6 +39,11 @@ export interface GeminiClientOptions {
    * Použije se jen u modelů Gemini 3 a novějších; null = výchozí modelu.
    */
   thinkingLevel?: string | null;
+  /** Denní rozpočet: kontrola před voláním a evidence spotřeby po něm. */
+  budget?: {
+    check(): Promise<void>;
+    record(model: string, usage: Record<string, unknown> | null | undefined): Promise<void>;
+  } | null;
 }
 
 /** thinkingLevel podporují modely Gemini 3 a novější; starším by požadavek s ním selhal. */
@@ -63,6 +68,7 @@ export class GeminiClient implements VideoAnalyzer {
   readonly #fetch: typeof fetch;
   readonly #analysisFps: number | null;
   readonly #thinkingLevel: string | null;
+  readonly #budget: GeminiClientOptions['budget'];
 
   constructor(options: GeminiClientOptions) {
     if (!options.apiKey) throw new Error('GeminiClient vyžaduje API klíč.');
@@ -72,6 +78,7 @@ export class GeminiClient implements VideoAnalyzer {
     this.#timeoutMs = options.timeoutMs ?? 5 * 60_000;
     this.#fetch = options.fetchImpl ?? fetch;
     this.#analysisFps = options.analysisFps ?? null;
+    this.#budget = options.budget ?? null;
     this.#thinkingLevel = options.thinkingLevel && supportsThinkingLevel(options.model) ? options.thinkingLevel : null;
   }
 
@@ -88,6 +95,7 @@ export class GeminiClient implements VideoAnalyzer {
         request = { ...request, generationConfig: { ...config, thinkingConfig: { thinkingLevel: this.#thinkingLevel } } };
       }
     }
+    await this.#budget?.check();
     const url = `${this.#baseUrl}/models/${encodeURIComponent(this.model)}:generateContent`;
     let response: Response;
     try {
@@ -119,6 +127,7 @@ export class GeminiClient implements VideoAnalyzer {
       const message = (err?.message ?? 'Neznámá chyba').slice(0, 500);
       throw new ProviderError(`PROVIDER_${status}`, `${status}: ${message}`, response.status);
     }
+    await this.#budget?.record(this.model, (body as { usageMetadata?: Record<string, unknown> }).usageMetadata);
     return body;
   }
 }

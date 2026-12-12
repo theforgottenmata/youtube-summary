@@ -631,4 +631,39 @@ export interface UsageReport {
   byKind: Array<{ kind: string; label: string } & UsageTotals>;
   byDay: Array<{ date: string } & UsageTotals>;
   untracked: string[];
+  /** Denní strop placených volání (dnešek od místní půlnoci); null = server bez rozpočtu. */
+  budget: UsageBudget | null;
+}
+
+export interface UsageBudget {
+  date: string;
+  usedTokens: number;
+  limitTokens: number | null;
+  usedUsd: number | null;
+  limitUsd: number | null;
+  calls: number;
+  exceeded: boolean;
+}
+
+export interface ActivityTotals {
+  pageViews: number;
+  todayOpens: number;
+  todayPicks: number;
+  analysesManual: number;
+  analysesAuto: number;
+  recallKnew: number;
+  recallForgot: number;
+  actionsPlanned: number;
+  actionsDone: number;
+  actionsSkipped: number;
+  asks: number;
+}
+
+/** Jak se aplikace používá (lokální záznam): otevřené stránky, výběry, opakování, vyzkoušej. */
+export interface ActivityReport {
+  days: number;
+  activeDays: number;
+  totals: ActivityTotals;
+  pages: Array<{ page: string; views: number }>;
+  byDay: Array<{ date: string } & ActivityTotals>;
 }
