@@ -1,3 +1,4 @@
+import type { PGlite } from '@electric-sql/pglite';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
@@ -22,6 +23,7 @@ import { OverviewError, type OverviewService } from '../overview/overview-servic
 import { LearnError, type LearnService } from '../learn/learn-service.ts';
 import type { TakeawayService } from '../takeaways/takeaway-service.ts';
 import { PreviewError, type PreviewService } from '../takeaways/preview-service.ts';
+import { usageReport, type Prices } from '../usage/usage-report.ts';
 import { FeedError, type FeedService } from '../feed/feed-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
@@ -50,6 +52,10 @@ export interface AppOptions {
   takeaways?: TakeawayService | null;
   /** Náhled před puštěním (z řeči videa, na kliknutí). */
   previews?: PreviewService | null;
+  /** Databáze pro přehled útraty (bez ní endpoint /api/usage není). */
+  db?: PGlite | null;
+  /** Ceny za milion tokenů (z prostředí); null = útrata jen v tokenech. */
+  prices?: Prices | null;
   /** Prototyp má jednoho lokálního uživatele; s přihlášením se ID vezme ze session. */
   userId: string;
   model: string | null;
@@ -597,8 +603,9 @@ export function createApp(options: AppOptions): Server {
     if (method === 'GET' && (match = path.match(/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/))) {
       const youtubeId = match[1]!;
       const video = await repository.findVideoByYoutubeId(youtubeId);
+      const goals = options.feed ? await options.feed.goalsForYoutube(userId, youtubeId) : [];
       if (!video || !(await repository.isInLibrary(userId, video.id))) {
-        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null });
+        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null, goals });
       }
       const analysisRunId = video.current_analysis_run_id;
       const [runs, takeaway, note, novelty] = await Promise.all([
@@ -620,7 +627,22 @@ export function createApp(options: AppOptions): Server {
           : null,
         note: note ? noteDto(youtubeId, note) : null,
         novelty,
+        goals,
       });
+    }
+
+    // 👍/👎 k cíli přímo z YouTube (boční panel); vrací cíle s hodnocením tohoto videa.
+    if (method === 'POST' && (match = path.match(new RegExp(`^/api/youtube/([A-Za-z0-9_-]{11})/goals/(${UUID})$`)))) {
+      if (!options.feed) throw new HttpError(503, 'FEED_NOT_CONFIGURED', 'Cíle potřebují feed (embeddingy).');
+      const body = (await readJson(req)) as { value?: unknown; title?: unknown } | null;
+      return send(res, 200, { goals: await options.feed.rateYoutubeForGoal(userId, match[2]!, match[1]!, body?.value, body?.title) });
+    }
+
+    // Útrata za volání modelu (tokeny, s cenami z prostředí i USD/Kč).
+    if (method === 'GET' && path === '/api/usage') {
+      if (!options.db) throw new HttpError(503, 'USAGE_NOT_CONFIGURED', 'Přehled útraty není na serveru zapnutý.');
+      const days = intParam(url.searchParams.get('days'), 7, 1, 90);
+      return send(res, 200, await usageReport(options.db, { days, prices: options.prices ?? null }));
     }
 
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})$`)))) {

@@ -178,6 +178,8 @@ const feed = new FeedService({
 
 const search = new SearchService({ repository, embedder });
 const server = createApp({
+  db,
+  prices: config.prices,
   discover,
   feed,
   overview,

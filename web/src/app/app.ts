@@ -28,6 +28,7 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
           <a routerLink="/overview" routerLinkActive="active">Přehled</a>
           <a routerLink="/discover" routerLinkActive="active">Objevuj</a>
           <a routerLink="/search" routerLinkActive="active">Hledat a ptát se</a>
+          <a routerLink="/usage" routerLinkActive="active">Útrata</a>
         </nav>
       </div>
     </header>

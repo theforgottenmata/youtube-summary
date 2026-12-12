@@ -557,6 +557,26 @@ describe('cíle: váha, přidání z videa a krok k cíli', () => {
     assert.match(again.note ?? '', /za hodinu/);
   });
 
+  test('👍 k cíli z YouTube (rozšíření): podle YouTube ID z feedu i neznámé video podle názvu', async () => {
+    const { feed } = await setup([modelResponse({ topics: [{ index: 0, queries: ['filming for beginners'] }] })]);
+    await feed.addGoal(USER, 'natáčení videí', { weight: 2 });
+    await feed.refresh(USER);
+    const goal = (await feed.goals(USER)).goals[0]!;
+    assert.deepEqual((await feed.goalsForYoutube(USER, 'NEWCLIMB001')).map((g) => g.value), [0]);
+
+    const rated = await feed.rateYoutubeForGoal(USER, goal.id, 'NEWCLIMB001', 'like');
+    assert.deepEqual(rated.map((g) => [g.label, g.value]), [['natáčení videí', 1]]);
+    assert.deepEqual((await feed.goals(USER)).goals[0]!.liked.map((l) => l.youtubeId), ['NEWCLIMB001'], 'stejné jako 👍 na stránce Cíle');
+
+    // Video, které server nezná: obsah aspoň z názvu.
+    await feed.rateYoutubeForGoal(USER, goal.id, 'UNKNOWNVID1', 'like', 'Hangboard training for climbers');
+    assert.ok((await feed.goals(USER)).goals[0]!.liked.some((l) => l.youtubeId === 'UNKNOWNVID1' && l.title === 'Hangboard training for climbers'));
+    await assert.rejects(feed.rateYoutubeForGoal(USER, goal.id, 'UNKNOWNVID2', 'like'), /neznám/);
+    await assert.rejects(feed.rateYoutubeForGoal(USER, goal.id, 'x', 'like'), /Neplatné ID/);
+
+    assert.deepEqual((await feed.rateYoutubeForGoal(USER, goal.id, 'NEWCLIMB001', 'clear')).map((g) => g.value), [0], 'zrušit hodnocení');
+  });
+
   test('z videa: model navrhne název, cíl vychází z názvu i obsahu videa', async () => {
     const { feed } = await setup([modelResponse({ label: 'trénink síly prstů' }), modelResponse({ nonsense: 1 })]);
     const { rows } = await db.query<{ id: string; title: string }>(`select id, title from videos where youtube_id like 'CLIMB%' limit 1`);

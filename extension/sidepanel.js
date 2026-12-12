@@ -6,7 +6,7 @@ const settings = await loadSettings();
 const root = document.getElementById('root');
 
 /** Záložka a video, které panel ukazuje. */
-const view = { tabId: null, youtubeId: null, title: null, busy: false, error: null, token: 0 };
+const view = { tabId: null, youtubeId: null, title: null, busy: false, error: null, token: 0, goalForm: null, goalError: null };
 
 /** Malý pomocník na DOM (bez innerHTML: texty z modelu a YouTube se jen vkládají jako text). */
 function h(tag, props = {}, ...children) {
@@ -107,6 +107,8 @@ function show(youtubeId, title) {
   view.youtubeId = youtubeId;
   view.title = title;
   view.error = null;
+  view.goalForm = null;
+  view.goalError = null;
   void render();
 }
 
@@ -155,6 +157,8 @@ function content(id, state, previewState) {
   if (p?.skips.length && settings.autoSkip) chips.push(h('span', { class: 'chip' }, `⏭ přeskočím ${p.skips.length}×`));
 
   const out = [h('h1', {}, title), meta ? h('p', { class: 'muted small' }, meta) : null, chips.length ? h('div', { class: 'chips' }, chips) : null];
+
+  out.push(...goalSection(id, state, title));
 
   if (state.takeaway) {
     out.push(h('h2', {}, 'Přínos'), h('p', {}, state.takeaway.text));
@@ -208,6 +212,94 @@ function content(id, state, previewState) {
   );
   if (!analyzed) out.push(h('p', { class: 'muted small' }, 'Plná analýza (obraz po vteřině): zápisek, segmenty, otázky na opakování. Stojí kredity Gemini.'));
   return out;
+}
+
+/**
+ * 🎯 K cíli: 👍 „zajímá mě k cíli“ = víc takových u cíle (stejné jako na stránce Cíle),
+ * 👎 = takové ne. U videa z knihovny jde rovnou založit nový cíl.
+ */
+function goalSection(id, state, title) {
+  const goals = state.goals ?? [];
+  const out = [h('h2', {}, '🎯 K cíli')];
+  if (goals.length === 0 && !state.video) {
+    out.push(h('p', { class: 'muted small' }, 'Cíle si nastavíš v aplikaci na stránce Cíle.'));
+    return out;
+  }
+  if (goals.length > 0) {
+    out.push(
+      h('ul', { class: 'goals' }, goals.map((g) =>
+        h('li', { class: 'goal' },
+          h('span', { class: 'goal-label' }, g.label),
+          h('button', { type: 'button', class: `rate${g.value === 1 ? ' on' : ''}`, 'aria-pressed': String(g.value === 1), title: 'Zajímá mě – víc takových k tomuto cíli', onclick: () => void rateGoal(id, g, g.value === 1 ? 'clear' : 'like', title) }, '👍'),
+          h('button', { type: 'button', class: `rate${g.value === -1 ? ' on' : ''}`, 'aria-pressed': String(g.value === -1), title: 'K tomuto cíli takové ne', onclick: () => void rateGoal(id, g, g.value === -1 ? 'clear' : 'dislike', title) }, '👎'),
+        ))),
+    );
+  }
+  if (state.video && goals.length < 20) {
+    if (view.goalForm) {
+      const input = h('input', { type: 'text', value: view.goalForm.label, maxlength: 80, 'aria-label': 'Název cíle', placeholder: view.goalForm.loading ? 'Navrhuji název…' : 'Čemu se chceš věnovat víc' });
+      input.addEventListener('input', () => (view.goalForm.label = input.value));
+      out.push(
+        h('form', { class: 'goal-form', onsubmit: (e) => { e.preventDefault(); void addGoal(id, state.video.id, title); } },
+          input,
+          h('button', { type: 'submit', class: 'primary', disabled: view.goalForm.busy || view.goalForm.loading }, view.goalForm.busy ? 'Přidávám…' : 'Přidat cíl'),
+          h('button', { type: 'button', class: 'secondary', onclick: () => { view.goalForm = null; void render(); } }, 'Zrušit'),
+        ),
+      );
+    } else {
+      out.push(h('button', { type: 'button', class: 'linkish', onclick: () => void openGoalForm(state.video.id) }, '＋ Nový cíl z tohoto videa'));
+    }
+  }
+  if (view.goalError) out.push(h('p', { class: 'error small' }, view.goalError));
+  return out;
+}
+
+async function rateGoal(id, goal, value, title) {
+  view.goalError = null;
+  try {
+    await api(`/api/youtube/${id}/goals/${goal.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value, title }) });
+  } catch (error) {
+    view.goalError = error instanceof TypeError ? 'Server neběží.' : error.message;
+  }
+  if (view.youtubeId === id) void render();
+}
+
+/** Formulář nového cíle s názvem, který navrhne server (z videa). */
+async function openGoalForm(videoId) {
+  view.goalForm = { label: '', loading: true, busy: false };
+  view.goalError = null;
+  void render();
+  try {
+    const { label } = await api(`/api/goals/suggest?videoId=${encodeURIComponent(videoId)}`);
+    if (view.goalForm && !view.goalForm.label) view.goalForm.label = label;
+  } catch {
+    // Bez návrhu: uživatel název napíše sám.
+  }
+  if (view.goalForm) view.goalForm.loading = false;
+  void render();
+}
+
+async function addGoal(id, videoId, title) {
+  const label = view.goalForm?.label.trim() ?? '';
+  if (label.length < 2) {
+    view.goalError = 'Napiš, čemu se chceš věnovat (aspoň 2 znaky).';
+    return void render();
+  }
+  view.goalForm.busy = true;
+  view.goalError = null;
+  void render();
+  try {
+    // Nový cíl z videa má nejvyšší váhu (uživatel ho zakládá právě teď) a video je jeho první 👍.
+    await api('/api/goals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label, videoId, weight: 3 }) });
+    const state = await api(`/api/youtube/${id}`);
+    const goal = state.goals?.find((g) => g.label === label);
+    if (goal) await api(`/api/youtube/${id}/goals/${goal.id}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'like', title }) });
+    view.goalForm = null;
+  } catch (error) {
+    view.goalError = error instanceof TypeError ? 'Server neběží.' : error.message;
+    if (view.goalForm) view.goalForm.busy = false;
+  }
+  if (view.youtubeId === id) void render();
 }
 
 function autoSkipToggle() {
