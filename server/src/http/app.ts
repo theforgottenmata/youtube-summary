@@ -24,6 +24,7 @@ import { LearnError, type LearnService } from '../learn/learn-service.ts';
 import type { TakeawayService } from '../takeaways/takeaway-service.ts';
 import { PreviewError, type PreviewService } from '../takeaways/preview-service.ts';
 import { usageReport, type Prices } from '../usage/usage-report.ts';
+import type { GeminiBudget } from '../usage/budget.ts';
 import { FeedError, type FeedService } from '../feed/feed-service.ts';
 import type { AskRow, NoteRow } from '../db/repository.ts';
 
@@ -52,6 +53,8 @@ export interface AppOptions {
   takeaways?: TakeawayService | null;
   /** Náhled před puštěním (z řeči videa, na kliknutí). */
   previews?: PreviewService | null;
+  /** Denní rozpočet na model (stav do přehledu útraty). */
+  budget?: GeminiBudget | null;
   /** Databáze pro přehled útraty (bez ní endpoint /api/usage není). */
   db?: PGlite | null;
   /** Ceny za milion tokenů (z prostředí); null = útrata jen v tokenech. */
@@ -642,7 +645,8 @@ export function createApp(options: AppOptions): Server {
     if (method === 'GET' && path === '/api/usage') {
       if (!options.db) throw new HttpError(503, 'USAGE_NOT_CONFIGURED', 'Přehled útraty není na serveru zapnutý.');
       const days = intParam(url.searchParams.get('days'), 7, 1, 90);
-      return send(res, 200, await usageReport(options.db, { days, prices: options.prices ?? null }));
+      const report = await usageReport(options.db, { days, prices: options.prices ?? null });
+      return send(res, 200, { ...report, budget: options.budget ? await options.budget.status() : null });
     }
 
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})$`)))) {

@@ -62,7 +62,7 @@ function isAlive(pid: number): boolean {
 }
 
 /** Zámek vedle složky s daty: obsahuje PID vlastníka. Zámek mrtvého procesu se převezme. */
-async function acquireLock(lockFile: string): Promise<() => void> {
+export async function acquireLock(lockFile: string): Promise<() => void> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       await writeFile(lockFile, String(process.pid), { flag: 'wx' });

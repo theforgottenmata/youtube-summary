@@ -25,6 +25,8 @@ import { TakeawayService } from './takeaways/takeaway-service.ts';
 import { PreviewService } from './takeaways/preview-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
+import { GeminiBudget } from './usage/budget.ts';
+import { BackupScheduler } from './db/backup.ts';
 import { AutoAnalysisPolicy } from './live/auto-policy.ts';
 import { OverviewService } from './overview/overview-service.ts';
 import { FeedRepository } from './feed/feed-repository.ts';
@@ -34,11 +36,30 @@ const config = loadConfig();
 const db = await openDatabaseOrExit(config.dataDir);
 const repository = new Repository(db);
 
+// Zálohy: snímek celé databáze při startu (je-li poslední starší než interval) a pak denně.
+const backups = new BackupScheduler({
+  db,
+  dir: config.backupDir,
+  keep: config.backupKeep,
+  intervalHours: config.backupIntervalHours,
+  log: (message, details) => console.log(`[zálohy] ${message}`, details ? JSON.stringify(details) : ''),
+});
+backups.start();
+
 const interrupted = await repository.failInterruptedRuns();
 if (interrupted > 0) console.warn(`Označeno ${interrupted} přerušených běhů analýzy jako neúspěšné.`);
 
+// Denní strop útraty: hlídá každé volání modelu (analýzy, náhledy, řeč, otázky, karty…).
+const budget = new GeminiBudget({
+  db,
+  limits: { dailyTokens: config.dailyBudgetTokens, dailyUsd: config.dailyBudgetUsd },
+  prices: config.prices,
+});
+if (config.dailyBudgetUsd !== null && !config.prices) console.warn('GEMINI_DAILY_BUDGET_USD potřebuje ceník (PRICE_INPUT_USD_PER_M, PRICE_OUTPUT_USD_PER_M); hlídá se jen strop v tokenech.');
+
 const analyzer = config.geminiApiKey
   ? new GeminiClient({
+      budget,
       apiKey: config.geminiApiKey,
       model: config.geminiModel,
       analysisFps: config.analysisFps,
@@ -180,6 +201,7 @@ const search = new SearchService({ repository, embedder });
 const server = createApp({
   db,
   prices: config.prices,
+  budget,
   discover,
   feed,
   overview,

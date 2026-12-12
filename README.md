@@ -142,6 +142,10 @@ Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jak
 
 **Útrata** (stránka v menu): kolik tokenů za den, týden nebo 30 dní spotřebovaly analýzy, náhledy, přínos z řeči, otázky, zápisky, karty a dotazy, po druzích a po dnech. Cenu spočítá, když do `server/.env` dáš ceník modelu: `PRICE_INPUT_USD_PER_M`, `PRICE_OUTPUT_USD_PER_M` (USD za milion tokenů), volitelně `PRICE_AUDIO_USD_PER_M` a kurz `USD_CZK` (pak v korunách). Ceník v kódu není, protože se mění a liší podle modelu.
 
+**Denní rozpočet.** Každé placené volání modelu prochází stropem: `GEMINI_DAILY_BUDGET_TOKENS` (výchozí 2 000 000 tokenů za den, `off` = bez stropu) a volitelně `GEMINI_DAILY_BUDGET_USD` (jen s ceníkem). Po dosažení se analýzy, přínos z řeči, otázky a karty do půlnoci zastaví s vysvětlením; stránka Útrata ukazuje, kolik z dnešního rozpočtu je pryč. Embeddingy (vyhledávání, témata) se nepočítají, jsou levné.
+
+**Zálohy.** Server jednou za 24 h uloží snímek databáze do `server/data/backups` a nechá 7 posledních (`BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_INTERVAL_HOURS`, `0` = vypnuto). Zálohuje i za běhu. Ručně (server zastavený): `npm run backup`, výpis `npm run backup -- --list`, obnova `npm run restore -- posledni` nebo `npm run restore -- <soubor>`. Obnova původní databázi nesmaže, jen ji přejmenuje na `…-pred-obnovou-<čas>`.
+
 Instalace (Chrome, Edge, Brave, Arc): `chrome://extensions` → zapnout **Režim pro vývojáře** → **Načíst rozbalené** → vybrat složku `extension`. Server musí běžet (`npm start`).
 
 - Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 0 = vypnuto). Bez analýzy se video jen uloží do knihovny a vybrat ho jde na stránce Dnes nebo tlačítkem.

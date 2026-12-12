@@ -15,7 +15,9 @@
     "validate-result": "node src/cli/validate-result.ts",
     "import-result": "node --env-file-if-exists=.env src/cli/import-result.ts",
     "import-history": "node --env-file-if-exists=.env src/cli/import-history.ts",
-    "embeddings": "node --env-file-if-exists=.env src/cli/embeddings.ts"
+    "embeddings": "node --env-file-if-exists=.env src/cli/embeddings.ts",
+    "backup": "node --env-file-if-exists=.env src/cli/backup.ts",
+    "restore": "node --env-file-if-exists=.env src/cli/backup.ts restore"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

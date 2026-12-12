@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { ApiService, errorMessage } from '../core/api.service';
 import { formatNumber } from '../core/format';
-import type { UsageReport, UsageTotals } from '../core/api.types';
+import type { UsageBudget, UsageReport, UsageTotals } from '../core/api.types';
 
 const PERIODS = [
   { days: 1, label: 'Dnes' },
@@ -27,6 +27,20 @@ const PERIODS = [
     </div>
 
     @if (report(); as r) {
+      @if (r.budget; as b) {
+        @if (b.exceeded) {
+          <p class="notice error" role="alert">Dnešní rozpočet na model je vyčerpaný. Analýzy, přínos z řeči, otázky a karty znovu poběží zítra. Strop změníš v <span class="mono">server/.env</span>.</p>
+        }
+        @if (budgetShare(b); as pct) {
+          <div class="budget" [class.over]="b.exceeded">
+            <div class="budget-head">
+              <span class="label">Dnešní rozpočet</span>
+              <span class="small">{{ budgetText(b) }}</span>
+            </div>
+            <div class="bar" role="meter" aria-label="Využití dnešního rozpočtu" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="pct"><span [style.width.%]="pct"></span></div>
+          </div>
+        }
+      }
       <div class="tiles">
         <div class="tile">
           <span class="label">Cena</span>
@@ -123,6 +137,10 @@ USD_CZK=…                 # kurz, pak i v korunách</pre>
     .date { color: var(--muted); }
     .bar { height: 0.625rem; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
     .bar span { display: block; height: 100%; background: var(--accent); border-radius: 999px; min-width: 2px; }
+    .budget { display: grid; gap: 0.375rem; margin-bottom: 1.25rem; }
+    .budget-head { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
+    .budget .bar { height: 0.5rem; }
+    .budget.over .bar span { background: var(--err); }
     .help { margin-top: 2rem; color: var(--muted); }
     .help summary { cursor: pointer; }
     .help p { margin: 0.5rem 0; }
@@ -166,6 +184,22 @@ export class UsagePage {
   /** „2026-12-12“ → „so 12. 12.“ (poledne: bez posunu přes půlnoc). */
   protected day(date: string): string {
     return new Date(`${date}T12:00:00`).toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' });
+  }
+
+  /** Podíl využitého stropu v % (vyšší z tokenů a USD); null = strop vypnutý. */
+  protected budgetShare(b: UsageBudget): number | null {
+    const parts: number[] = [];
+    if (b.limitTokens) parts.push(b.usedTokens / b.limitTokens);
+    if (b.limitUsd && b.usedUsd !== null) parts.push(b.usedUsd / b.limitUsd);
+    if (!parts.length) return null;
+    return Math.max(1, Math.min(100, Math.round(Math.max(...parts) * 100)));
+  }
+
+  protected budgetText(b: UsageBudget): string {
+    const parts: string[] = [];
+    if (b.limitTokens) parts.push(`${this.compact(b.usedTokens)} z ${this.compact(b.limitTokens)} tokenů`);
+    if (b.limitUsd && b.usedUsd !== null) parts.push(`$${b.usedUsd.toFixed(2)} z $${b.limitUsd}`);
+    return parts.join(' · ');
   }
 
   protected share(part: number, whole: number): string {

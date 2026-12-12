@@ -14,7 +14,9 @@ Produkt pro lidi, kteří se hodně učí z YouTube; zatím ho používá jen au
 
 ## Funguje (ověřeno)
 
-Server: 163 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+Server: 168 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+
+Denní rozpočet na Gemini (`GEMINI_DAILY_BUDGET_TOKENS`, výchozí 2 mil. tokenů) a automatické zálohy databáze (`server/data/backups`, 7 posledních) – v testech ověřené, na skutečných datech zatím ne (velikost a čas zálohy).
 
 | Oblast | Jak ověřeno |
 |---|---|

@@ -631,4 +631,16 @@ export interface UsageReport {
   byKind: Array<{ kind: string; label: string } & UsageTotals>;
   byDay: Array<{ date: string } & UsageTotals>;
   untracked: string[];
+  /** Denní strop placených volání (dnešek od místní půlnoci); null = server bez rozpočtu. */
+  budget: UsageBudget | null;
+}
+
+export interface UsageBudget {
+  date: string;
+  usedTokens: number;
+  limitTokens: number | null;
+  usedUsd: number | null;
+  limitUsd: number | null;
+  calls: number;
+  exceeded: boolean;
 }
