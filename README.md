@@ -142,6 +142,8 @@ Rozšíření ve složce `extension/` sleduje přehrávání na youtube.com. Jak
 
 **Útrata** (stránka v menu): kolik tokenů za den, týden nebo 30 dní spotřebovaly analýzy, náhledy, přínos z řeči, otázky, zápisky, karty a dotazy, po druzích a po dnech. Cenu spočítá, když do `server/.env` dáš ceník modelu: `PRICE_INPUT_USD_PER_M`, `PRICE_OUTPUT_USD_PER_M` (USD za milion tokenů), volitelně `PRICE_AUDIO_USD_PER_M` a kurz `USD_CZK` (pak v korunách). Ceník v kódu není, protože se mění a liší podle modelu.
 
+**Používání** (na stejné stránce): kolik dní jsi aplikaci otevřel, kolikrát Dnes, kolik videí jsi vybral k analýze, jak ti šlo opakování, kolik bodů „vyzkoušej“ jsi dotáhl a kolik dotazů položil, po dnech i s cenou. Ukládají se jen otevřené stránky (bez konkrétních videí), výběr na Dnes, odpovědi na otázky a stav bodů „vyzkoušej“, a to jen v databázi na tvém počítači.
+
 **Denní rozpočet.** Každé placené volání modelu prochází stropem: `GEMINI_DAILY_BUDGET_TOKENS` (výchozí 2 000 000 tokenů za den, `off` = bez stropu) a volitelně `GEMINI_DAILY_BUDGET_USD` (jen s ceníkem). Po dosažení se analýzy, přínos z řeči, otázky a karty do půlnoci zastaví s vysvětlením; stránka Útrata ukazuje, kolik z dnešního rozpočtu je pryč. Embeddingy (vyhledávání, témata) se nepočítají, jsou levné.
 
 **Zálohy.** Server jednou za 24 h uloží snímek databáze do `server/data/backups` a nechá 7 posledních (`BACKUP_DIR`, `BACKUP_KEEP`, `BACKUP_INTERVAL_HOURS`, `0` = vypnuto). Zálohuje i za běhu. Ručně (server zastavený): `npm run backup`, výpis `npm run backup -- --list`, obnova `npm run restore -- posledni` nebo `npm run restore -- <soubor>`. Obnova původní databázi nesmaže, jen ji přejmenuje na `…-pred-obnovou-<čas>`.

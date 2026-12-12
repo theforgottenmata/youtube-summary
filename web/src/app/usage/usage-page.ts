@@ -1,13 +1,18 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { ApiService, errorMessage } from '../core/api.service';
 import { formatNumber } from '../core/format';
-import type { UsageBudget, UsageReport, UsageTotals } from '../core/api.types';
+import type { ActivityReport, UsageBudget, UsageReport, UsageTotals } from '../core/api.types';
 
 const PERIODS = [
   { days: 1, label: 'Dnes' },
   { days: 7, label: 'Týden' },
   { days: 30, label: '30 dní' },
 ] as const;
+
+const PAGE_LABELS: Record<string, string> = {
+  today: 'Dnes', goals: 'Cíle', feed: 'Pro tebe', library: 'Knihovna', map: 'Mapa', overview: 'Přehled', topic: 'Téma',
+  discover: 'Objevuj', search: 'Hledat', video: 'Video', preview: 'Náhled', usage: 'Útrata',
+};
 
 /**
  * Útrata za volání modelu: tokeny podle druhu a dne (z uložených usageMetadata). Cena jen
@@ -17,8 +22,8 @@ const PERIODS = [
   selector: 'app-usage-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <span class="eyebrow">Kolik stojí Gemini</span>
-    <h1>Útrata</h1>
+    <span class="eyebrow">Kolik stojí Gemini a jak aplikaci používám</span>
+    <h1>Útrata a používání</h1>
 
     <div class="filters" role="group" aria-label="Období">
       @for (p of periods; track p.days) {
@@ -96,6 +101,61 @@ const PERIODS = [
         }
       }
 
+      @if (activity(); as a) {
+        <h2>Jak to používám</h2>
+        <div class="tiles">
+          <div class="tile">
+            <span class="label">Aktivní dny</span>
+            <span class="value">{{ a.activeDays }} <span class="of">z {{ a.days }}</span></span>
+            <span class="small muted">Dnes otevřeno {{ times(a.totals.todayOpens) }}</span>
+          </div>
+          <div class="tile">
+            <span class="label">Analýzy</span>
+            <span class="value">{{ a.totals.analysesManual + a.totals.analysesAuto }}</span>
+            <span class="small muted">{{ a.totals.todayPicks }} vybráno na Dnes · {{ a.totals.analysesAuto }} automaticky</span>
+          </div>
+          <div class="tile">
+            <span class="label">Opakování</span>
+            <span class="value">{{ a.totals.recallKnew + a.totals.recallForgot }}</span>
+            <span class="small muted">{{ a.totals.recallKnew + a.totals.recallForgot ? 'věděl ' + share(a.totals.recallKnew, a.totals.recallKnew + a.totals.recallForgot) : 'zatím žádná odpověď' }}</span>
+          </div>
+          <div class="tile">
+            <span class="label">Vyzkoušej</span>
+            <span class="value">{{ a.totals.actionsDone }}</span>
+            <span class="small muted">hotovo · {{ a.totals.actionsPlanned }} zkusím · {{ a.totals.actionsSkipped }} vynecháno</span>
+          </div>
+        </div>
+
+        @if (a.byDay.length) {
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Den</th><th class="num">Stránky</th><th class="num">Otevřeno Dnes</th><th class="num">Analýzy</th><th class="num">Věděl / otázky</th><th class="num">Vyzkoušeno</th><th class="num">Dotazy</th><th class="num">Cena</th></tr>
+              </thead>
+              <tbody>
+                @for (d of a.byDay; track d.date) {
+                  <tr>
+                    <td>{{ day(d.date) }}</td>
+                    <td class="num">{{ d.pageViews }}</td>
+                    <td class="num">{{ d.todayOpens }}</td>
+                    <td class="num">{{ d.analysesManual + d.analysesAuto }}</td>
+                    <td class="num">{{ d.recallKnew }} / {{ d.recallKnew + d.recallForgot }}</td>
+                    <td class="num">{{ d.actionsDone }}</td>
+                    <td class="num">{{ d.asks }}</td>
+                    <td class="num">{{ dayCost(r, d.date) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (a.pages.length) {
+            <p class="small muted pages">Nejčastěji otevřené: @for (p of a.pages.slice(0, 6); track p.page) {<span>{{ pageLabel(p.page) }} {{ p.views }}×</span>}</p>
+          }
+        } @else {
+          <p class="muted small">Zatím nic. Záznam běží od posledního restartu serveru a ukládá se jen u tebe.</p>
+        }
+      }
+
       <details class="help small">
         <summary>Co se počítá a jak nastavit ceník</summary>
         <p>Počítá se každé volání, které ukládá spotřebu: analýzy, náhledy, přínos z řeči, otázky, zápisky, karty a dotazy. Bez evidence: {{ r.untracked.join(', ') }} (jsou levné).</p>
@@ -104,6 +164,7 @@ const PERIODS = [
 PRICE_AUDIO_USD_PER_M=…   # vstup zvuk – jen když ho Gemini hlásí zvlášť
 PRICE_OUTPUT_USD_PER_M=…  # výstup včetně přemýšlení
 USD_CZK=…                 # kurz, pak i v korunách</pre>
+        <p>Používání: otevřené stránky (bez konkrétních videí), výběr na Dnes, odpovědi na otázky, stav bodů „vyzkoušej“; analýzy a dotazy z jejich záznamů. Zůstává jen v databázi na tomto počítači.</p>
         <p>U odkazů na YouTube Gemini počítá obraz i zvuk dohromady jako video (cena vstupu). Je to odhad z tokenů; skutečnou částku ukáže vyúčtování Google.</p>
       </details>
     } @else if (error(); as e) {
@@ -141,6 +202,8 @@ USD_CZK=…                 # kurz, pak i v korunách</pre>
     .budget-head { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; }
     .budget .bar { height: 0.5rem; }
     .budget.over .bar span { background: var(--err); }
+    .of { font-size: 0.9375rem; font-weight: 500; color: var(--muted); }
+    .pages { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-top: 0.75rem; }
     .help { margin-top: 2rem; color: var(--muted); }
     .help summary { cursor: pointer; }
     .help p { margin: 0.5rem 0; }
@@ -153,6 +216,7 @@ export class UsagePage {
   protected readonly days = signal<number>(7);
   protected readonly report = signal<UsageReport | null>(null);
   protected readonly error = signal<string | null>(null);
+  protected readonly activity = signal<ActivityReport | null>(null);
   protected readonly num = formatNumber;
   protected readonly maxDay = computed(() => Math.max(1, ...(this.report()?.byDay.map((d) => d.totalTokens) ?? [1])));
 
@@ -165,9 +229,10 @@ export class UsagePage {
 
   async #load(days: number): Promise<void> {
     try {
-      const r = await this.#api.usage(days);
+      const [r, a] = await Promise.all([this.#api.usage(days), this.#api.activity(days).catch(() => null)]);
       if (days !== this.days()) return;
       this.report.set(r);
+      this.activity.set(a);
       this.error.set(null);
     } catch (error) {
       this.error.set(errorMessage(error));
@@ -200,6 +265,20 @@ export class UsagePage {
     if (b.limitTokens) parts.push(`${this.compact(b.usedTokens)} z ${this.compact(b.limitTokens)} tokenů`);
     if (b.limitUsd && b.usedUsd !== null) parts.push(`$${b.usedUsd.toFixed(2)} z $${b.limitUsd}`);
     return parts.join(' · ');
+  }
+
+  protected times(n: number): string {
+    return n === 1 ? '1×' : `${n}×`;
+  }
+
+  protected dayCost(r: UsageReport, date: string): string {
+    const d = r.byDay.find((x) => x.date === date);
+    if (!d) return '—';
+    return r.priced ? this.money(d) : this.compact(d.totalTokens);
+  }
+
+  protected pageLabel(page: string): string {
+    return PAGE_LABELS[page] ?? page;
   }
 
   protected share(part: number, whole: number): string {

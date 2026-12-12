@@ -644,3 +644,26 @@ export interface UsageBudget {
   calls: number;
   exceeded: boolean;
 }
+
+export interface ActivityTotals {
+  pageViews: number;
+  todayOpens: number;
+  todayPicks: number;
+  analysesManual: number;
+  analysesAuto: number;
+  recallKnew: number;
+  recallForgot: number;
+  actionsPlanned: number;
+  actionsDone: number;
+  actionsSkipped: number;
+  asks: number;
+}
+
+/** Jak se aplikace používá (lokální záznam): otevřené stránky, výběry, opakování, vyzkoušej. */
+export interface ActivityReport {
+  days: number;
+  activeDays: number;
+  totals: ActivityTotals;
+  pages: Array<{ page: string; views: number }>;
+  byDay: Array<{ date: string } & ActivityTotals>;
+}

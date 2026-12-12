@@ -25,6 +25,7 @@ import { TakeawayService } from './takeaways/takeaway-service.ts';
 import { PreviewService } from './takeaways/preview-service.ts';
 import { AskService } from './ask/ask-service.ts';
 import { OverviewRepository } from './overview/overview-repository.ts';
+import { ActivityLog } from './usage/activity.ts';
 import { GeminiBudget } from './usage/budget.ts';
 import { BackupScheduler } from './db/backup.ts';
 import { AutoAnalysisPolicy } from './live/auto-policy.ts';
@@ -202,6 +203,7 @@ const server = createApp({
   db,
   prices: config.prices,
   budget,
+    activity: new ActivityLog(db),
   discover,
   feed,
   overview,

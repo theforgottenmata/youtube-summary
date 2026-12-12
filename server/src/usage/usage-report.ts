@@ -78,7 +78,7 @@ export function price(totals: UsageTotals, prices: Prices | null): UsageTotals {
   return { ...totals, usd, czk: prices.usdToCzk === null ? null : usd * prices.usdToCzk };
 }
 
-function localDate(date: Date): string {
+export function localDate(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }

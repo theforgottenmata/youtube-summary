@@ -257,6 +257,7 @@ export class TodayPage {
     for (const id of ids) {
       try {
         await this.#api.analyze(id);
+        this.#api.recordActivity({ kind: 'today_pick' });
       } catch (error) {
         failed++;
         this.error.set(errorMessage(error));
