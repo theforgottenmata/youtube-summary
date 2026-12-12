@@ -54,6 +54,7 @@ function renderRecent(recent) {
 const form = document.getElementById('settings');
 form.enabled.checked = settings.enabled;
 form.includeShorts.checked = settings.includeShorts;
+form.autoSkip.checked = settings.autoSkip;
 form.thresholdSeconds.value = settings.thresholdSeconds;
 form.serverUrl.value = settings.serverUrl;
 form.addEventListener('submit', async (event) => {
@@ -68,6 +69,7 @@ form.addEventListener('submit', async (event) => {
   await chrome.storage.sync.set({
     enabled: form.enabled.checked,
     includeShorts: form.includeShorts.checked,
+    autoSkip: form.autoSkip.checked,
     thresholdSeconds: Number.isFinite(threshold) && threshold >= 5 ? Math.round(threshold) : DEFAULTS.thresholdSeconds,
     serverUrl,
   });
@@ -117,6 +119,12 @@ function renderCurrent(recent) {
   open.hidden = !entry?.videoId;
   if (entry?.videoId) open.href = `${settings.serverUrl}/videos/${entry.videoId}`;
 }
+
+document.getElementById('panel').addEventListener('click', async () => {
+  // Panel jde otevřít jen jako odpověď na kliknutí; zůstane otevřený i při přepínání videí.
+  await chrome.sidePanel.open({ windowId: tab.windowId });
+  window.close();
+});
 
 document.getElementById('analyze').addEventListener('click', () => {
   if (!currentId) return;

@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Knowledge Engine – živá analýza YouTube",
-  "version": "0.4.1",
-  "description": "Když na YouTube sleduješ video, pošle ho tvému lokálnímu serveru Knowledge Engine; video jde i ručně poslat k analýze.",
+  "version": "0.5.0",
+  "description": "Na YouTube přeskakuje úvod, sponzora a závěr, v bočním panelu ukáže, o čem video je; sledovaná videa posílá tvému lokálnímu serveru Knowledge Engine.",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "sidePanel"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -30,5 +31,8 @@
   "action": {
     "default_popup": "popup.html",
     "default_title": "Knowledge Engine"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
   }
 }

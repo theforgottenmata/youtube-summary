@@ -593,6 +593,36 @@ export function createApp(options: AppOptions): Server {
       return send(res, 200, { items: rows.map(historyImportDto) });
     }
 
+    // Stav videa podle YouTube ID (pro boční panel rozšíření): analýza, přínos, novost.
+    if (method === 'GET' && (match = path.match(/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/))) {
+      const youtubeId = match[1]!;
+      const video = await repository.findVideoByYoutubeId(youtubeId);
+      if (!video || !(await repository.isInLibrary(userId, video.id))) {
+        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null });
+      }
+      const analysisRunId = video.current_analysis_run_id;
+      const [runs, takeaway, note, novelty] = await Promise.all([
+        repository.listRuns(video.id),
+        repository.findTakeaway(video.id),
+        analysisRunId ? repository.findNoteForRun(analysisRunId) : null,
+        analysisRunId ? search.novelty(userId, video.id).then((r) => r?.summary ?? null) : null,
+      ]);
+      return send(res, 200, {
+        youtubeId,
+        video: videoDto(video),
+        run: runs[0] ? runDto(runs[0]) : null,
+        takeaway: takeaway?.text
+          ? {
+              text: takeaway.text,
+              source: takeaway.source,
+              points: takeaway.points.map((p) => ({ text: p.text, startS: p.start_s })),
+            }
+          : null,
+        note: note ? noteDto(youtubeId, note) : null,
+        novelty,
+      });
+    }
+
     if (method === 'GET' && (match = path.match(new RegExp(`^/api/videos/(${UUID})$`)))) {
       const detail = await service.getVideoDetail(userId, match[1]!);
       return send(res, 200, {

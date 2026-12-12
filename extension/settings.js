@@ -5,6 +5,8 @@ export const DEFAULTS = {
   thresholdSeconds: 30,
   includeShorts: false,
   enabled: true,
+  /** Přeskakovat v přehrávači YouTube úvod, sponzora a závěr (z náhledu). */
+  autoSkip: true,
 };
 
 export async function loadSettings() {
