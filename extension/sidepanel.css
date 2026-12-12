@@ -1,0 +1,43 @@
+:root {
+  color-scheme: light dark;
+  --fg: #111827;
+  --bg: #ffffff;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --surface: #f9fafb;
+  --accent: #2563eb;
+  --skip: #facc15;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e5e7eb; --bg: #18181b; --muted: #9ca3af; --border: #3f3f46; --surface: #232327; --accent: #60a5fa; }
+}
+body { font: 13px/1.5 system-ui, sans-serif; margin: 0; padding: 14px 16px 24px; color: var(--fg); background: var(--bg); }
+h1 { font-size: 15px; line-height: 1.35; margin: 0 0 2px; }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 0 6px; }
+p { margin: 0 0 6px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); }
+.chip.new { border-color: #16a34a; color: #16a34a; }
+.chip.known { border-color: #a16207; color: #a16207; }
+.chip.bad { border-color: #c2410c; color: #c2410c; }
+.summary { font-size: 14px; line-height: 1.55; }
+ol, ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.point { display: grid; grid-template-columns: 52px 1fr; gap: 6px; align-items: baseline; }
+.time { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; border: 0; border-radius: 4px; padding: 1px 5px; background: var(--surface); color: var(--muted); cursor: pointer; justify-self: start; }
+.time:hover { color: var(--accent); }
+.time:disabled { cursor: default; opacity: .5; }
+dl { display: grid; gap: 2px 0; margin: 0; }
+dt { font-weight: 600; margin-top: 4px; }
+dd { margin: 0; }
+.skip { display: flex; gap: 8px; align-items: baseline; }
+.skip::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 2px; background: var(--skip); align-self: center; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+button.primary, button.secondary { font: inherit; font-weight: 600; padding: 5px 12px; border-radius: 6px; cursor: pointer; border: 1px solid var(--border); background: var(--surface); color: var(--fg); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: .6; cursor: default; }
+a { color: var(--accent); }
+label.toggle { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.notice { padding: 8px 10px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
+.error { color: #c2410c; }

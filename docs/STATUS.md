@@ -14,7 +14,7 @@ Produkt pro lidi, kteří se hodně učí z YouTube; zatím ho používá jen au
 
 ## Funguje (ověřeno)
 
-Server: 158 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+Server: 159 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
 
 | Oblast | Jak ověřeno |
 |---|---|

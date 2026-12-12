@@ -383,6 +383,15 @@ export class Repository {
     );
   }
 
+  /** Přínos k videu (z popisu nebo z řeči); text = null, když z popisu nic nevzešlo. */
+  async findTakeaway(videoId: string): Promise<{ text: string | null; source: 'description' | 'speech'; points: Array<{ text: string; start_s: number | null }> } | null> {
+    const { rows } = await this.db.query<{ text: string | null; source: 'description' | 'speech'; points: Array<{ text: string; start_s: number | null }> }>(
+      'select text, source, points from video_takeaways where video_id = $1',
+      [videoId],
+    );
+    return rows[0] ?? null;
+  }
+
   async isInLibrary(userId: string, videoId: string): Promise<boolean> {
     const { rows } = await this.db.query(
       'select 1 from library_items where user_id = $1 and video_id = $2',

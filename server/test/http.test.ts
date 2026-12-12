@@ -186,3 +186,24 @@ test('večerní výběr bez hudby: kategorie Music, koncerty a covery podle náz
   for (const yt of ['MUSICCLIP01', 'CONCERTO201', 'MUSICAPP001']) assert.ok(!shown.includes(yt), `${yt} je hudba`);
   assert.equal(today.body.musicSkipped, 3);
 });
+
+test('stav videa podle YouTube ID (boční panel rozšíření)', async () => {
+  const unknown = await api('/api/youtube/NEZNAMEVID1');
+  assert.equal(unknown.status, 200);
+  assert.equal(unknown.body.video, null, 'video mimo knihovnu = nic');
+  assert.equal((await api('/api/youtube/kratke')).status, 404);
+
+  const created = await post('/api/imports', { url: 'https://youtu.be/PANELVIDEO1' });
+  await service.whenIdle();
+  await db.query(
+    `insert into video_takeaways (video_id, text, source, input_hash, model, prompt_version, points)
+     values ($1, 'Krátké intervaly zvednou kondici.', 'speech', 'h', 'm', 'p', '[{"text":"Interval 30 s","start_s":42}]')`,
+    [created.body.video.id],
+  );
+  const state = await api('/api/youtube/PANELVIDEO1');
+  assert.equal(state.body.video.id, created.body.video.id);
+  assert.equal(state.body.run.status, 'succeeded');
+  assert.equal(state.body.takeaway.text, 'Krátké intervaly zvednou kondici.');
+  assert.deepEqual(state.body.takeaway.points, [{ text: 'Interval 30 s', startS: 42 }]);
+  assert.equal(state.body.novelty, null, 'bez embedderu novost není');
+});

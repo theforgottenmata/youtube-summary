@@ -173,7 +173,27 @@ async function analyze(payload, tabId) {
   if (entry.state === 'in_progress') await poll(serverUrl, entry, tabId);
 }
 
-chrome.runtime.onMessage.addListener((message, sender) => {
+/**
+ * Náhled videa pro přeskakování na stránce YouTube. Jen čte uložený (nic nestojí);
+ * content script na localhost sám nemůže (CORS stránky YouTube), background ano.
+ */
+async function preview(youtubeId) {
+  if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeId ?? '')) return null;
+  const { serverUrl } = await loadSettings();
+  try {
+    const res = await fetch(`${serverUrl}/api/previews/${youtubeId}`);
+    if (!res.ok) return null;
+    return (await res.json()).preview ?? null;
+  } catch {
+    return null;
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === 'preview') {
+    void preview(message.youtubeId).then(reply);
+    return true; // odpověď přijde asynchronně
+  }
   if (message?.type === 'analyze' && message.payload?.url) void analyze(message.payload, message.tabId ?? sender.tab?.id);
   if (message?.type === 'watch' && message.payload?.url) void report(message.payload, sender.tab?.id);
   if (message?.type === 'progress' && message.payload?.url) void progress(message.payload, sender.tab?.id);

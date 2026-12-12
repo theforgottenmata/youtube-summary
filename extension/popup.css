@@ -23,3 +23,4 @@ button { justify-self: start; }
 #analyze { font-weight: 600; padding: 4px 10px; cursor: pointer; }
 #analyze:disabled { cursor: default; opacity: .6; }
 .hint { margin: 6px 0 0; }
+button.link { background: none; border: 0; padding: 0; margin-top: 8px; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; font-size: 12px; }
