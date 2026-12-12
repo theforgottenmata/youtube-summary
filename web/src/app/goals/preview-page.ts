@@ -197,22 +197,25 @@ export class PreviewPage {
   async #load(id: string): Promise<void> {
     try {
       const s = await this.#api.preview(id);
+      if (id !== this.youtubeId()) return; // mezitím otevřené jiné video
       this.state.set(s);
       this.error.set(null);
       // Krátká a středně dlouhá videa: přehled hned (uživatel si ho chtěl přečíst).
       if (!s.preview && s.configured && !s.needsConfirm) await this.create(false);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (id === this.youtubeId()) this.error.set(errorMessage(error));
     }
   }
 
   protected async create(confirm: boolean): Promise<void> {
+    const id = this.youtubeId();
     this.creating.set(true);
     this.error.set(null);
     try {
-      this.state.set(await this.#api.createPreview(this.youtubeId(), confirm));
+      const s = await this.#api.createPreview(id, confirm);
+      if (id === this.youtubeId()) this.state.set(s);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (id === this.youtubeId()) this.error.set(errorMessage(error));
     } finally {
       this.creating.set(false);
     }

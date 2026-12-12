@@ -40,7 +40,7 @@ function loadYouTubeApi(): Promise<void> {
 
 /**
  * Přehrávač v aplikaci: začne tam, kde začíná podstata, a části k přeskočení (úvod, sponzor,
- * odbočky, závěr) sám přeskočí. Odkaz na YouTube to neumí – ten zná jen čas začátku.
+ * odbočky, závěr) sám jednou přeskočí; když se k nim uživatel vrátí, nechá je hrát. Odkaz na YouTube to neumí – ten zná jen čas začátku.
  */
 @Component({
   selector: 'app-skip-player',
@@ -69,9 +69,13 @@ export class SkipPlayer {
   #player: YtPlayer | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
   #startedEmitted = false;
+  #destroyed = false;
+  /** Části, které už jednou přeskočeny byly: když se k nim uživatel sám vrátí, nechat ho. */
+  readonly #done = new Set<Skip>();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
       if (this.#timer) clearInterval(this.#timer);
       this.#player?.destroy();
     });
@@ -80,6 +84,10 @@ export class SkipPlayer {
 
   async #init(): Promise<void> {
     await loadYouTubeApi();
+    // Mezitím zavřeno (zpět, jiný bod videa): nevytvářet přehrávač ani časovač, který by už nikdo nezastavil.
+    if (this.#destroyed) return;
+    // Uživatel si sám vybral bod uvnitř přeskakované části → tu nepřeskakovat.
+    for (const s of this.skips()) if (this.startS() >= s.startS && this.startS() < s.endS) this.#done.add(s);
     this.#player = new window.YT!.Player(this.host().nativeElement, {
       videoId: this.youtubeId(),
       playerVars: { start: Math.floor(this.startS()), autoplay: 1, rel: 0, playsinline: 1 },
@@ -96,8 +104,9 @@ export class SkipPlayer {
     this.#timer = setInterval(() => {
       const t = this.#player?.getCurrentTime?.();
       if (typeof t !== 'number') return;
-      const skip = this.skips().find((s) => t >= s.startS && t < s.endS - 0.5);
+      const skip = this.skips().find((s) => !this.#done.has(s) && t >= s.startS && t < s.endS - 0.5);
       if (skip) {
+        this.#done.add(skip);
         this.#player!.seekTo(skip.endS, true);
         this.lastSkipped.set(`${skip.label} (${formatTime(skip.startS)}–${formatTime(skip.endS)})`);
       }

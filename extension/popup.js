@@ -14,6 +14,9 @@ const LABEL = {
   offline: ['Server neběží', 'bad'],
 };
 
+const BUSY = new Set(['in_progress', 'started', 'requesting']);
+const REQUEST_STALE_MS = 60_000;
+
 const settings = await loadSettings();
 
 async function checkServer() {
@@ -71,6 +74,7 @@ form.addEventListener('submit', async (event) => {
   Object.assign(settings, { serverUrl });
   saved.textContent = 'Uloženo.';
   void checkServer();
+void refreshStale(initial);
 });
 
 /** YouTube ID z adresy aktuální záložky (watch, shorts, youtu.be); jinak null. */
@@ -79,7 +83,10 @@ function youtubeIdOf(url) {
     const u = new URL(url);
     if (u.hostname === 'youtu.be') return u.pathname.slice(1, 12) || null;
     if (!/(^|\.)youtube\.com$/.test(u.hostname)) return null;
-    if (u.pathname === '/watch') return u.searchParams.get('v');
+    if (u.pathname === '/watch') {
+      const v = u.searchParams.get('v');
+      return v && /^[A-Za-z0-9_-]{11}$/.test(v) ? v : null;
+    }
     const m = u.pathname.match(/^\/(shorts|live)\/([A-Za-z0-9_-]{11})/);
     return m ? m[2] : null;
   } catch {
@@ -103,7 +110,7 @@ function renderCurrent(recent) {
   stateEl.textContent = text;
   stateEl.className = `small ${cls}`;
   const button = document.getElementById('analyze');
-  const busy = state === 'in_progress' || state === 'started' || state === 'requesting';
+  const busy = BUSY.has(state);
   button.disabled = busy || state === 'succeeded';
   button.textContent = state === 'succeeded' ? 'Analyzováno' : busy ? 'Analyzuje se…' : state === 'failed' ? 'Zkusit znovu' : 'Analyzovat toto video';
   const open = document.getElementById('open');
@@ -124,6 +131,35 @@ document.getElementById('analyze').addEventListener('click', () => {
   button.textContent = 'Spouštím…';
 });
 
+/**
+ * „Analyzuje se…“ může zůstat viset, když Chrome ukončí background dřív, než analýza
+ * doběhne. Při otevření okna se proto stav běžících analýz ověří na serveru.
+ */
+async function refreshStale(recent) {
+  if (!recent?.some((e) => BUSY.has(e.state))) return;
+  const next = await Promise.all(
+    recent.map(async (e) => {
+      if (!BUSY.has(e.state)) return e;
+      if (!e.videoId) {
+        // Spuštění bez odpovědi serveru: po minutě povolit tlačítko znovu (server běžící analýzu nezdvojí).
+        return Date.now() - (e.at ?? 0) > REQUEST_STALE_MS ? { ...e, state: undefined } : e;
+      }
+      try {
+        const res = await fetch(`${settings.serverUrl}/api/videos/${e.videoId}`);
+        if (!res.ok) return e;
+        const detail = await res.json();
+        const run = detail.runs?.[0];
+        if (!run) return { ...e, state: undefined };
+        if (run.status === 'queued' || run.status === 'running') return e;
+        return { ...e, state: run.status === 'succeeded' ? 'succeeded' : 'failed', segments: detail.segments?.length ?? e.segments };
+      } catch {
+        return e; // server neběží: nechat, jak je
+      }
+    }),
+  );
+  if (next.some((e, i) => e !== recent[i])) await chrome.storage.local.set({ recent: next });
+}
+
 const initial = (await chrome.storage.local.get('recent')).recent;
 renderRecent(initial);
 renderCurrent(initial);
@@ -134,3 +170,4 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 void checkServer();
+void refreshStale(initial);

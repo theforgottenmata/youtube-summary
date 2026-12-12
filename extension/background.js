@@ -72,11 +72,16 @@ async function report(payload, tabId) {
   if (entry.state === 'in_progress') await poll(serverUrl, entry, tabId);
 }
 
-/** Čeká na dokončení analýzy, aby ikonka ukázala ✓ (každý fetch drží service worker naživu). */
+/**
+ * Čeká na dokončení analýzy, aby ikonka ukázala ✓. Když ho Chrome přesto ukončí, stav
+ * v okně dorovná popup.js (refreshStale) dotazem na server.
+ */
 async function poll(serverUrl, entry, tabId) {
   const deadline = Date.now() + POLL_MAX_MS;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, POLL_MS));
+    // Volání API rozšíření prodlouží život service workeru (samotný fetch ani časovač ne).
+    await chrome.runtime.getPlatformInfo();
     try {
       const res = await fetch(`${serverUrl}/api/videos/${entry.videoId}`);
       if (!res.ok) return;

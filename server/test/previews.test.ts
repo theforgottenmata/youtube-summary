@@ -128,6 +128,20 @@ describe('náhled před puštěním', () => {
     assert.deepEqual(rows.map((r) => r.trigger), ['auto']);
   });
 
+  test('dopředu: chyba databáze se zaloguje a server nespadne', async () => {
+    const logged: string[] = [];
+    const broken = { query: async () => { throw new Error('databáze zavřená'); } } as unknown as PGlite;
+    const service = new PreviewService({ db: broken, client: fakeClient([]).client, log: (m) => logged.push(m) });
+    let unhandled = false;
+    const onUnhandled = () => { unhandled = true; };
+    process.once('unhandledRejection', onUnhandled);
+    service.prefetch(USER, ['STEPVIDEO01']);
+    await new Promise((r) => setTimeout(r, 20));
+    process.off('unhandledRejection', onUnhandled);
+    assert.equal(unhandled, false);
+    assert.deepEqual(logged, ['Příprava náhledů dopředu selhala']);
+  });
+
   test('HTTP: GET a POST /api/previews/:id', async () => {
     await feedItem('AIAGENTS001', 540);
     const repository = new Repository(db);
