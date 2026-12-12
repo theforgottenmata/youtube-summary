@@ -7,7 +7,29 @@
   <link rel="stylesheet" href="sidepanel.css" />
 </head>
 <body>
+  <header class="top">
+    <strong>Knowledge Engine</strong>
+    <span id="server-state" class="chip">…</span>
+  </header>
+
   <main id="root" aria-live="polite"><p class="muted">Načítám…</p></main>
+
+  <section class="footer">
+    <h2>Naposledy sledováno</h2>
+    <ul id="recent" class="recent"><li class="muted">Zatím nic. Pusť si video na YouTube.</li></ul>
+  </section>
+
+  <details class="footer">
+    <summary>Nastavení</summary>
+    <form id="settings">
+      <label><input type="checkbox" name="enabled" /> Hlásit sledovaná videa</label>
+      <label>Nahlásit po <input type="number" name="thresholdSeconds" min="5" max="600" step="5" /> s přehrávání</label>
+      <label><input type="checkbox" name="includeShorts" /> Včetně Shorts</label>
+      <label><input type="checkbox" name="autoSkip" /> Přeskakovat v přehrávači úvod, sponzora a závěr</label>
+      <label>Server <input type="text" name="serverUrl" spellcheck="false" /></label>
+      <div class="actions"><button type="submit" class="secondary">Uložit</button><span id="saved" class="muted small"></span></div>
+    </form>
+  </details>
   <script type="module" src="sidepanel.js"></script>
 </body>
 </html>
