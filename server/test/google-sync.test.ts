@@ -87,7 +87,7 @@ class FakeGoogle {
   };
 }
 
-function setup(options: { dailyLimit?: number; now?: Date } = {}) {
+function setup(options: { dailyLimit?: number; now?: Date; exportIntervalHours?: number } = {}) {
   const google = new FakeGoogle();
   const clock = { now: options.now ?? new Date('2026-12-05T12:00:00Z') };
   const analyzer = new StubAnalyzer(fixture('api-generate-content.synthetic.json'));
@@ -106,6 +106,7 @@ function setup(options: { dailyLimit?: number; now?: Date } = {}) {
     portability: new PortabilityClient({ fetchImpl: google.fetch as typeof fetch }),
     cipher,
     dailyLimit: options.dailyLimit ?? 5,
+    ...(options.exportIntervalHours ? { exportIntervalHours: options.exportIntervalHours } : {}),
     now: () => clock.now,
   });
   const connect = async () => {
@@ -137,7 +138,7 @@ describe('připojení účtu Google', () => {
   });
 
   test('export → import historie → automatická analýza jen nově zhlédnutých videí, do denního limitu', async () => {
-    const { google, clock, analyzer, service, sync, connect } = setup({ dailyLimit: 2 });
+    const { google, clock, analyzer, service, sync, connect } = setup({ dailyLimit: 2, exportIntervalHours: 24 });
     await connect();
 
     const first = await sync.sync(USER);
@@ -219,6 +220,21 @@ describe('připojení účtu Google', () => {
     assert.equal((await b.sync.sync(USER)).action, 'error');
     const row = await repo.getGoogleConnection(USER);
     assert.equal(row?.next_sync_at?.toISOString(), '2026-12-06T12:00:00.000Z');
+  });
+
+  test('výchozí rozestup exportů 3 h (videa z jiného zařízení dřív než za den)', async () => {
+    const { google, clock, sync, connect } = setup();
+    await connect();
+    assert.equal((await sync.sync(USER)).action, 'export_started');
+    google.archiveState = 'COMPLETE';
+    google.archive = strToU8(JSON.stringify([watched('NEWVIDEO001', '2026-12-05T11:00:00Z')]));
+    clock.now = new Date('2026-12-05T12:10:00Z');
+    assert.equal((await sync.sync(USER)).action, 'imported');
+    clock.now = new Date('2026-12-05T14:30:00Z');
+    assert.equal((await sync.sync(USER)).action, 'idle', 'za 2,5 h ještě ne');
+    clock.now = new Date('2026-12-05T15:05:00Z');
+    google.archiveState = 'IN_PROGRESS';
+    assert.equal((await sync.sync(USER)).action, 'export_started', 'po 3 h další export');
   });
 
   test('opětovné připojení nemění okamžik, od kterého se analyzuje', async () => {

@@ -18,6 +18,8 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
   { value: 'not_analyzed', label: 'Bez analýzy' },
   { value: 'in_progress', label: 'Probíhá' },
   { value: 'failed', label: 'Chyba' },
+  { value: 'favorites', label: '⭐ Oblíbené' },
+  { value: 'notes', label: '📝 S poznámkou' },
 ];
 
 @Component({
@@ -92,7 +94,7 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
                 @if (item.thumbnailUrl) { <img [src]="item.thumbnailUrl" alt="" loading="lazy" (error)="hideImage($event)" /> }
               </span>
               <span class="meta">
-                <span class="title">{{ item.title ?? item.youtubeId }}</span>
+                <span class="title">@if (item.favorite) { <span class="star" aria-label="Oblíbené">⭐</span> }{{ item.title ?? item.youtubeId }}</span>
                 <span class="muted small">
                   {{ item.channelName ?? 'Neznámý autor' }} ·
                   @if (item.lastWatchedAt) {
@@ -101,6 +103,7 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
                     přidáno {{ item.addedAt | date: 'd. M. y' }}
                   }
                   @if (item.segmentCount > 0) { · {{ item.segmentCount }} segmentů }
+                  @if (item.noteCount > 0) { · 📝 {{ item.noteCount }} {{ item.noteCount === 1 ? 'poznámka' : item.noteCount < 5 ? 'poznámky' : 'poznámek' }} }
                 </span>
               </span>
               <app-status-badge [status]="item.status" />
@@ -125,6 +128,7 @@ const FILTERS: Array<{ value: LibraryFilter; label: string }> = [
     .toolbar { display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; margin-top: 1.5rem; flex-wrap: wrap; }
     .toolbar input { max-width: 240px; padding: 0.4rem 0.65rem; font-size: 0.875rem; }
     .filters { display: flex; gap: 0.25rem; flex-wrap: wrap; }
+    .star { margin-right: 0.25rem; }
     .chip {
       padding: 0.3rem 0.65rem; border-radius: 999px; border: 1px solid var(--border); background: none;
       font-size: 0.8125rem; color: var(--muted); cursor: pointer;

@@ -32,6 +32,7 @@ import type {
   TodayResponse,
   VideoDetail,
   UsageReport,
+  PersonalState,
   ActivityReport,
 } from './api.types';
 
@@ -164,6 +165,22 @@ export class ApiService {
 
   activity(days: number): Promise<ActivityReport> {
     return firstValueFrom(this.#http.get<ActivityReport>('/api/activity', { params: new HttpParams().set('days', days) }));
+  }
+
+  setFavorite(youtubeId: string, favorite: boolean): Promise<PersonalState> {
+    return firstValueFrom(this.#http.post<PersonalState>(`/api/youtube/${encodeURIComponent(youtubeId)}/favorite`, { favorite }));
+  }
+
+  addNote(youtubeId: string, text: string, startS: number | null = null): Promise<PersonalState> {
+    return firstValueFrom(this.#http.post<PersonalState>(`/api/youtube/${encodeURIComponent(youtubeId)}/notes`, { text, startS }));
+  }
+
+  updateNote(id: string, text: string): Promise<PersonalState> {
+    return firstValueFrom(this.#http.patch<PersonalState>(`/api/notes/${encodeURIComponent(id)}`, { text }));
+  }
+
+  deleteNote(id: string): Promise<PersonalState> {
+    return firstValueFrom(this.#http.delete<PersonalState>(`/api/notes/${encodeURIComponent(id)}`));
   }
 
   usage(days: number): Promise<UsageReport> {

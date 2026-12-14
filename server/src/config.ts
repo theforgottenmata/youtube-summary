@@ -55,6 +55,8 @@ export interface Config {
   embeddingModel: string | null;
   /** Jak často plánovač kontroluje export (ms). */
   syncIntervalMs: number;
+  /** Rozestup exportů historie z Google (hodiny, min. 1). */
+  syncExportHours: number;
 }
 
 const serverRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -94,6 +96,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     backupIntervalHours: nonNegativeInt(env['BACKUP_INTERVAL_HOURS'], 24),
     autoAnalyzeMaxMinutes: nonNegativeInt(env['AUTO_ANALYZE_MAX_MINUTES'], 45) || 45,
     syncIntervalMs: nonNegativeInt(env['SYNC_INTERVAL_MINUTES'], 10) * 60_000 || 10 * 60_000,
+    syncExportHours: Math.max(1, nonNegativeInt(env['SYNC_EXPORT_HOURS'], 3)),
   };
 }
 
