@@ -96,6 +96,16 @@ export class ImportService {
     return this.#startRun(video, analyzer);
   }
 
+  /** Video do knihovny bez analýzy (oblíbené, poznámka z rozšíření); název se doplní na pozadí. */
+  async ensureInLibrary(userId: string, input: string): Promise<VideoRow> {
+    const youtubeId = parseYouTubeId(input);
+    if (!youtubeId) throw new ImportError('INVALID_URL', 'Odkaz nevypadá jako YouTube video.');
+    const video = await this.#repo.upsertVideo(youtubeId, canonicalVideoUrl(youtubeId));
+    await this.#repo.addToLibrary(userId, video.id);
+    if (!video.title) this.#fetchMetadataInBackground(video);
+    return video;
+  }
+
   /**
    * Analýza videa, které už je v knihovně (z historie nebo po chybě). Existující úspěšnou
    * analýzu se stejným modelem a zadáním znovu použije.

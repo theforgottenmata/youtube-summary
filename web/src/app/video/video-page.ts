@@ -1,3 +1,4 @@
+import { PersonalNotes } from './personal-notes';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -20,7 +21,7 @@ interface Draft {
 
 @Component({
   selector: 'app-video-page',
-  imports: [DatePipe, FormsModule, RouterLink, StatusBadge, GoalButton],
+  imports: [DatePipe, FormsModule, RouterLink, StatusBadge, GoalButton, PersonalNotes],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <a routerLink="/" class="back small">← Knihovna</a>
@@ -47,6 +48,8 @@ interface Draft {
           <app-goal-button class="goal-btn" [videoId]="d.video.id" />
         </div>
       </header>
+
+      <app-personal-notes [youtubeId]="d.video.youtubeId" [initialFavorite]="d.favorite" [initialNotes]="d.myNotes" />
 
       @if (latest(); as run) {
         <section class="run" aria-label="Poslední analýza">

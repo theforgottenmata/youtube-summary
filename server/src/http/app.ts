@@ -24,6 +24,7 @@ import { LearnError, type LearnService } from '../learn/learn-service.ts';
 import type { TakeawayService } from '../takeaways/takeaway-service.ts';
 import { PreviewError, type PreviewService } from '../takeaways/preview-service.ts';
 import { usageReport, type Prices } from '../usage/usage-report.ts';
+import { PersonalError, type PersonalService } from '../personal/personal-service.ts';
 import type { GeminiBudget } from '../usage/budget.ts';
 import type { ActivityLog } from '../usage/activity.ts';
 import { FeedError, type FeedService } from '../feed/feed-service.ts';
@@ -58,6 +59,8 @@ export interface AppOptions {
   budget?: GeminiBudget | null;
   /** Záznam vlastního používání (lokálně); bez něj se nic nezaznamenává. */
   activity?: ActivityLog | null;
+  /** Oblíbená videa a vlastní poznámky. */
+  personal?: PersonalService | null;
   /** Databáze pro přehled útraty (bez ní endpoint /api/usage není). */
   db?: PGlite | null;
   /** Ceny za milion tokenů (z prostředí); null = útrata jen v tokenech. */
@@ -234,7 +237,7 @@ function historyImportDto(row: HistoryImportRow) {
   };
 }
 
-const LIBRARY_FILTERS = new Set<LibraryFilter>(['all', 'analyzed', 'not_analyzed', 'failed', 'in_progress']);
+const LIBRARY_FILTERS = new Set<LibraryFilter>(['all', 'analyzed', 'not_analyzed', 'failed', 'in_progress', 'favorites', 'notes']);
 
 function intParam(value: string | null, fallback: number, min: number, max: number): number {
   const n = value === null ? NaN : Number.parseInt(value, 10);
@@ -573,6 +576,8 @@ export function createApp(options: AppOptions): Server {
           segmentCount: row.segment_count,
           watchCount: row.watch_count,
           lastWatchedAt: row.last_watched_at,
+          favorite: row.favorite,
+          noteCount: row.note_count,
         })),
       });
     }
@@ -605,13 +610,41 @@ export function createApp(options: AppOptions): Server {
       return send(res, 200, { items: rows.map(historyImportDto) });
     }
 
+    /** Hvězdička a vlastní poznámky k videu (pro panel i stránku videa). */
+    const personalOf = async (videoId: string) => {
+      const p = options.personal ? await options.personal.forVideo(userId, videoId) : { favorite: false, notes: [] };
+      return { favorite: p.favorite, myNotes: p.notes };
+    };
+    const requirePersonal = () => {
+      if (!options.personal) throw new HttpError(503, 'PERSONAL_NOT_CONFIGURED', 'Poznámky nejsou na serveru zapnuté.');
+      return options.personal;
+    };
+    const personalDto = (r: { videoId: string; favorite: boolean; notes: unknown[] }) => ({ videoId: r.videoId, favorite: r.favorite, myNotes: r.notes });
+
+    // Oblíbené a poznámky podle YouTube ID (video se přidá do knihovny bez analýzy).
+    if (method === 'POST' && (match = path.match(/^\/api\/youtube\/([A-Za-z0-9_-]{11})\/favorite$/))) {
+      const body = (await readJson(req)) as { favorite?: unknown } | null;
+      return send(res, 200, personalDto(await requirePersonal().setFavorite(userId, match[1]!, body?.favorite)));
+    }
+    if (method === 'POST' && (match = path.match(/^\/api\/youtube\/([A-Za-z0-9_-]{11})\/notes$/))) {
+      const body = (await readJson(req)) as { text?: unknown; startS?: unknown } | null;
+      return send(res, 200, personalDto(await requirePersonal().addNote(userId, match[1]!, body)));
+    }
+    if ((match = path.match(new RegExp(`^/api/notes/(${UUID})$`)))) {
+      if (method === 'PATCH') {
+        const body = (await readJson(req)) as { text?: unknown } | null;
+        return send(res, 200, personalDto(await requirePersonal().updateNote(userId, match[1]!, body)));
+      }
+      if (method === 'DELETE') return send(res, 200, personalDto(await requirePersonal().deleteNote(userId, match[1]!)));
+    }
+
     // Stav videa podle YouTube ID (pro boční panel rozšíření): analýza, přínos, novost.
     if (method === 'GET' && (match = path.match(/^\/api\/youtube\/([A-Za-z0-9_-]{11})$/))) {
       const youtubeId = match[1]!;
       const video = await repository.findVideoByYoutubeId(youtubeId);
       const goals = options.feed ? await options.feed.goalsForYoutube(userId, youtubeId) : [];
       if (!video || !(await repository.isInLibrary(userId, video.id))) {
-        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null, goals, segments: [] });
+        return send(res, 200, { youtubeId, video: null, run: null, takeaway: null, note: null, novelty: null, goals, segments: [], favorite: false, myNotes: [] });
       }
       const analysisRunId = video.current_analysis_run_id;
       const [runs, takeaway, note, novelty, segments] = await Promise.all([
@@ -635,6 +668,7 @@ export function createApp(options: AppOptions): Server {
         note: note ? noteDto(youtubeId, note) : null,
         novelty,
         goals,
+        ...(await personalOf(video.id)),
         // Části videa z analýzy (pro živé „Už zaznělo“ v panelu).
         segments: segments.map((s) => ({ startS: s.start_s, endS: s.end_s, topic: s.topic, insight: s.insight })),
       });
@@ -674,6 +708,7 @@ export function createApp(options: AppOptions): Server {
         segments: detail.segments.map((s) => segmentDto(detail.video.youtube_id, s)),
         watches: detail.watches.map((w) => ({ watchedAt: w.watched_at, product: w.product })),
         note: detail.note ? noteDto(detail.video.youtube_id, detail.note) : null,
+        ...(await personalOf(detail.video.id)),
       });
     }
 
@@ -907,7 +942,7 @@ export function createApp(options: AppOptions): Server {
   return createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return res.end();
-      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError || error instanceof FeedError || error instanceof LearnError || error instanceof PreviewError) {
+      if (error instanceof HttpError || error instanceof ImportError || error instanceof SyncError || error instanceof DiscoverError || error instanceof AskError || error instanceof OverviewError || error instanceof FeedError || error instanceof LearnError || error instanceof PreviewError || error instanceof PersonalError) {
         return send(res, error.status, { error: { code: error.code, message: error.message } });
       }
       console.error('Neočekávaná chyba', error);

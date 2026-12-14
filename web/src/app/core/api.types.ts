@@ -19,9 +19,11 @@ export interface LibraryItem extends Video {
   segmentCount: number;
   watchCount: number;
   lastWatchedAt: string | null;
+  favorite: boolean;
+  noteCount: number;
 }
 
-export type LibraryFilter = 'all' | 'analyzed' | 'not_analyzed' | 'failed' | 'in_progress';
+export type LibraryFilter = 'all' | 'analyzed' | 'not_analyzed' | 'failed' | 'in_progress' | 'favorites' | 'notes';
 
 export interface LibrarySummary {
   videos: number;
@@ -113,6 +115,22 @@ export interface VideoDetail {
   segments: Segment[];
   watches: WatchEvent[];
   note: VideoNote | null;
+  favorite: boolean;
+  myNotes: PersonalNote[];
+}
+
+/** Vlastní poznámka uživatele k videu (volitelně s časem ve videu). */
+export interface PersonalNote {
+  id: string;
+  text: string;
+  startS: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface PersonalState {
+  videoId: string;
+  favorite: boolean;
+  myNotes: PersonalNote[];
 }
 
 export interface NoteItem {

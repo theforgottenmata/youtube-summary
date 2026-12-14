@@ -172,8 +172,10 @@ function content(id, state, previewState) {
 
   const out = [h('h1', {}, title), meta ? h('p', { class: 'muted small' }, meta) : null, chips.length ? h('div', { class: 'chips' }, chips) : null];
 
+  out.push(favoriteButton(id, state));
   view.liveEl = h('section', { class: 'live', 'aria-live': 'off' });
   out.push(view.liveEl);
+  out.push(...notesSection(id, state));
   out.push(...goalSection(id, state, title));
 
   if (state.takeaway) {
@@ -228,6 +230,55 @@ function content(id, state, previewState) {
   );
   if (!analyzed) out.push(h('p', { class: 'muted small' }, 'Plná analýza (obraz po vteřině): zápisek, segmenty, otázky na opakování. Stojí kredity Gemini.'));
   return out;
+}
+
+// --- oblíbené a vlastní poznámky -----------------------------------------------------------
+
+function favoriteButton(id, state) {
+  const on = Boolean(state.favorite);
+  return h('div', { class: 'actions' },
+    h('button', { type: 'button', class: `fav${on ? ' on' : ''}`, 'aria-pressed': String(on), onclick: () => void personal(id, `/api/youtube/${id}/favorite`, 'POST', { favorite: !on }) }, on ? '⭐ V oblíbených' : '☆ Do oblíbených'),
+  );
+}
+
+/** Poznámky k videu; nová se uloží s časem, kde video právě je (jde vypnout). */
+function notesSection(id, state) {
+  const notes = state.myNotes ?? [];
+  const textarea = h('textarea', { rows: 2, placeholder: 'Poznámka k tomuto místu ve videu…', 'aria-label': 'Nová poznámka' });
+  const withTime = h('input', { type: 'checkbox', checked: true });
+  const submit = h('button', { type: 'submit', class: 'secondary' }, 'Uložit poznámku');
+  const form = h('form', {
+    class: 'note-form',
+    onsubmit: (e) => {
+      e.preventDefault();
+      const text = textarea.value.trim();
+      if (!text) return;
+      submit.disabled = true;
+      void personal(id, `/api/youtube/${id}/notes`, 'POST', { text, startS: withTime.checked ? view.t : null });
+    },
+  }, textarea, h('div', { class: 'actions' }, submit, h('label', { class: 'toggle small' }, withTime, 's časem, kde právě jsi')));
+  return [
+    h('h2', {}, `📝 Moje poznámky${notes.length ? ` (${notes.length})` : ''}`),
+    notes.length
+      ? h('ul', { class: 'my-notes' }, notes.map((n) =>
+          h('li', { class: 'point' },
+            timeButton(n.startS),
+            h('span', { class: 'pre' }, n.text, ' ', h('button', { type: 'button', class: 'linkish small', title: 'Smazat poznámku', onclick: () => { if (confirm('Smazat poznámku?')) void personal(id, `/api/notes/${n.id}`, 'DELETE'); } }, 'smazat')),
+          )))
+      : null,
+    form,
+  ].filter(Boolean);
+}
+
+/** Uloží oblíbené / poznámku a znovu vykreslí panel (video se tím dostane do knihovny). */
+async function personal(id, path, method, body) {
+  view.error = null;
+  try {
+    await api(path, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+  } catch (error) {
+    view.error = error instanceof TypeError ? 'Server neběží.' : error.message;
+  }
+  if (view.youtubeId === id) void render();
 }
 
 // --- Už zaznělo -----------------------------------------------------------------------------

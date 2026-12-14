@@ -39,7 +39,7 @@ Z importu Takeout se nic neanalyzuje automaticky. Analýzu spouští uživatel u
 
 ## Živé hlášení z prohlížeče
 
-Google historii sledování živě nevydává (Data Portability API jen export jednou za 24 h, YouTube Data API historii nevrací). Živá analýza proto jde přes rozšíření prohlížeče (`extension/`, Manifest V3):
+Google historii sledování živě nevydává (Data Portability API jen exporty s odstupem – výchozí 3 h, `SYNC_EXPORT_HOURS`; YouTube Data API historii nevrací). Živá analýza proto jde přes rozšíření prohlížeče (`extension/`, Manifest V3):
 
 ```
 content.js na youtube.com: měří skutečné přehrávání (ne reklama, ne pauza), po prahu jednou
@@ -63,7 +63,7 @@ plánovač (každých SYNC_INTERVAL_MINUTES, výchozí 10) → GoogleSyncService
   bez rozpracovaného exportu a po next_sync_at → portabilityArchive:initiate
       (resource myactivity.youtube, startTime = konec minulého exportu) → portability_jobs
   rozpracovaný export → portabilityArchiveState; COMPLETE → stáhnout ZIP → JSON/HTML záznamy
-      → parseTakeoutWatchHistory → importWatchHistory(source 'portability') → next_sync_at +24 h
+      → parseTakeoutWatchHistory → importWatchHistory(source 'portability') → next_sync_at +SYNC_EXPORT_HOURS (výchozí 3 h; RESOURCE_EXHAUSTED/429 → +24 h)
   vždy na konci: kandidáti = zhlédnuto ≥ analyze_from, bez YouTube Music, nikdy neanalyzováno
       → analyze(trigger 'auto') do AUTO_ANALYZE_DAILY_LIMIT za posledních 24 h
 ```
@@ -198,6 +198,10 @@ v2 (`preview-v2`): navíc `main_start_s` a `skips` (intro/sponsor/offtopic/outro
 Přímo na YouTube (rozšíření 0.5): `content.js` si přes background načte uložený náhled (`GET /api/previews/:id`, nic nestojí; content script sám na localhost nemůže kvůli CORS stránky YouTube) a nad `<video>` každých 300 ms přeskočí části bez obsahu – každou jednou (návrat k ní nebo „Vrátit“ ji pustí), ne během reklamy (`ad-showing`); úseky kreslí žlutě na `.ytp-progress-bar`. Boční panel (`sidepanel.html`, Side Panel API) bere stav z `GET /api/youtube/:youtubeId` (analýza, přínos, zápisek, novost) a náhledu; klik na čas posílá `seek` do záložky, „Připravit přehled“ je `POST /api/previews/:id`. Aktuální video panel zjišťuje zprávou content scriptu (`current`, `video-changed`), takže nepotřebuje oprávnění `tabs`.
 Cíle z panelu: `POST /api/youtube/:youtubeId/goals/:goalId` (`rateYoutubeForGoal`) zapíše do `goal_video_feedback` stejně jako 👍 na stránce Cíle; obsah videa (embedding) vezme z feedu, jinak z knihovny, jinak z embeddingu názvu. `GET /api/youtube/:id` vrací i `goals` s hodnocením videa.
 Už zaznělo: content script posílá čas přehrávání (`time`, nejvýš 1× za s, ne během reklamy); panel z uložených dat (`segments` z analýzy v `/api/youtube/:id`, jinak body náhledu, jinak body přínosu z řeči) ukáže, co má start ≤ čas. Bez nich pokus s lokálním shrnutím: titulky (`captionTracks` z HTML videa → `&fmt=json3`; když YouTube bez tokenu vrátí prázdno, přepis z `ytd-transcript-segment-renderer` po otevření „Zobrazit přepis“) a `Summarizer` (Chrome built-in AI, `key-points`, `short`) každých 90 s přehrávání nad textem od posledního shrnutí (max 10 tis. znaků). Výstup česky, když `availability` dovolí, jinak anglicky. Neověřeno na skutečném YouTube ani se skutečným Gemini Nano.
+
+### 7h. Oblíbené a vlastní poznámky
+
+Osobní data (`favorites`, `personal_notes` s volitelným `start_s`; migrace 027). `PersonalService` podle YouTube ID: video přidá do knihovny bez analýzy (`ImportService.ensureInLibrary`, název z oEmbed na pozadí). `POST /api/youtube/:id/favorite`, `POST /api/youtube/:id/notes`, `PATCH/DELETE /api/notes/:id`; `GET /api/youtube/:id` i `/api/videos/:id` vrací `favorite` a `myNotes`. Knihovna: filtry `favorites`, `notes`, hledání i v textu poznámek.
 
 ### 7g. Útrata
 

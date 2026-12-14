@@ -7,8 +7,13 @@ import { parseTakeoutWatchHistory } from '../history/takeout.ts';
 import type { ImportService } from '../import/import-service.ts';
 
 const HOUR = 3_600_000;
-/** Data Portability API dovoluje u časově omezeného přístupu jeden export za 24 hodin. */
-const EXPORT_INTERVAL_MS = 24 * HOUR;
+/**
+ * Výchozí rozestup exportů. Dokumentace Data Portability API u časově omezeného přístupu
+ * jen říká „víc exportů během 30 dní“, limit neuvádí; když Google častější export odmítne
+ * (RESOURCE_EXHAUSTED / 429), další pokus až za LIMITED_RETRY_MS.
+ */
+export const DEFAULT_EXPORT_INTERVAL_HOURS = 3;
+const LIMITED_RETRY_MS = 24 * HOUR;
 const RETRY_AFTER_ERROR_MS = 1 * HOUR;
 
 export interface GoogleSyncOptions {
@@ -23,6 +28,8 @@ export interface GoogleSyncOptions {
   policy?: AutoAnalysisPolicy | null;
   /** Po importu nové historie (např. dopočítat embeddingy názvů). */
   onHistoryImported?: () => void;
+  /** Rozestup exportů v hodinách (SYNC_EXPORT_HOURS); výchozí DEFAULT_EXPORT_INTERVAL_HOURS. */
+  exportIntervalHours?: number;
   now?: () => Date;
   log?: (message: string, details?: Record<string, unknown>) => void;
 }
@@ -46,7 +53,7 @@ export class SyncError extends Error {
 }
 
 /**
- * Propojení s účtem Google: přes Data Portability API jednou za 24 h stáhne novou aktivitu
+ * Propojení s účtem Google: přes Data Portability API každé ~3 h (nastavitelné) stáhne novou aktivitu
  * na YouTube, uloží ji jako historii a nově zhlédnutá videa (od okamžiku připojení)
  * automaticky analyzuje do denního limitu. Starou historii nikdy automaticky neanalyzuje.
  */
@@ -61,6 +68,7 @@ export class GoogleSyncService {
   readonly dailyLimit: number;
   readonly #policy: AutoAnalysisPolicy | null;
   readonly #onHistoryImported: () => void;
+  readonly #exportIntervalMs: number;
   /** Jedna synchronizace na uživatele naráz (plánovač a tlačítko se nesmí překrývat). */
   readonly #running = new Map<string, Promise<SyncOutcome>>();
 
@@ -71,6 +79,7 @@ export class GoogleSyncService {
     this.#portability = options.portability;
     this.#cipher = options.cipher;
     this.dailyLimit = Math.max(0, Math.floor(options.dailyLimit));
+    this.#exportIntervalMs = Math.max(1, options.exportIntervalHours ?? DEFAULT_EXPORT_INTERVAL_HOURS) * HOUR;
     this.#policy = options.policy ?? null;
     this.#now = options.now ?? (() => new Date());
     this.#log = options.log ?? (() => {});
@@ -186,7 +195,7 @@ export class GoogleSyncService {
     await this.#repo.createPortabilityJob(connection.user_id, archive.archiveJobId, startTime);
     await this.#repo.updateGoogleConnection(connection.user_id, {
       access_type: archive.accessType,
-      next_sync_at: new Date(this.#now().getTime() + EXPORT_INTERVAL_MS),
+      next_sync_at: new Date(this.#now().getTime() + this.#exportIntervalMs),
       last_error: null,
     });
     return { action: 'export_started', autoStarted: 0 };
@@ -263,7 +272,7 @@ export class GoogleSyncService {
     await this.#repo.updateGoogleConnection(connection.user_id, {
       last_error: message.slice(0, 1000),
       ...(reconnect ? { status: 'needs_reconnect' as const } : {}),
-      next_sync_at: new Date(this.#now().getTime() + (limited ? EXPORT_INTERVAL_MS : RETRY_AFTER_ERROR_MS)),
+      next_sync_at: new Date(this.#now().getTime() + (limited ? LIMITED_RETRY_MS : RETRY_AFTER_ERROR_MS)),
     });
     return { action: reconnect ? 'needs_reconnect' : 'error', autoStarted: 0, error: message };
   }

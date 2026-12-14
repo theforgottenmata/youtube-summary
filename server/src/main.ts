@@ -2,6 +2,7 @@ import { loadConfig } from './config.ts';
 import { openDatabaseOrExit } from './db/database.ts';
 import { Repository } from './db/repository.ts';
 import { GeminiClient } from './gemini/client.ts';
+import { PersonalService } from './personal/personal-service.ts';
 import { createApp } from './http/app.ts';
 import { ImportService } from './import/import-service.ts';
 import { OEmbedMetadataFetcher } from './import/metadata.ts';
@@ -147,6 +148,7 @@ const sync =
         portability: new PortabilityClient(),
         cipher: await TokenCipher.load({ envKey: config.tokenEncryptionKey, keyFile: config.tokenKeyFile }),
         dailyLimit: config.autoAnalyzeDailyLimit,
+        exportIntervalHours: config.syncExportHours,
         policy: autoPolicy,
         onHistoryImported: () => indexer?.schedule(),
         log: (message, details) => console.log(`[google] ${message}`, details ? JSON.stringify(details) : ''),
@@ -201,6 +203,7 @@ const feed = new FeedService({
 const search = new SearchService({ repository, embedder });
 const server = createApp({
   db,
+  personal: new PersonalService({ db, imports: service }),
   prices: config.prices,
   budget,
     activity: new ActivityLog(db),

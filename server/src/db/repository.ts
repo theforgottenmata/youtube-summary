@@ -75,9 +75,11 @@ export interface LibraryRow extends VideoRow {
   segment_count: number;
   watch_count: number;
   last_watched_at: Date | null;
+  favorite: boolean;
+  note_count: number;
 }
 
-export type LibraryFilter = 'all' | 'analyzed' | 'not_analyzed' | 'failed' | 'in_progress';
+export type LibraryFilter = 'all' | 'analyzed' | 'not_analyzed' | 'failed' | 'in_progress' | 'favorites' | 'notes';
 
 export interface LibraryQuery {
   filter: LibraryFilter;
@@ -407,6 +409,8 @@ export class Repository {
       not_analyzed: 'v.current_analysis_run_id is null and r.id is null',
       failed: "v.current_analysis_run_id is null and r.status = 'failed'",
       in_progress: "r.status in ('queued', 'running')",
+      favorites: 'f.video_id is not null',
+      notes: 'coalesce(n.note_count, 0) > 0',
     };
     const like = query.q.trim() ? `%${query.q.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     const { rows } = await this.db.query<LibraryRow & { total: number }>(
@@ -414,6 +418,7 @@ export class Repository {
               r.id as latest_run_id, r.status as latest_status, r.error_code as latest_error_code,
               (select count(*)::int from segments s where s.analysis_run_id = v.current_analysis_run_id) as segment_count,
               coalesce(w.watch_count, 0) as watch_count, w.last_watched_at,
+              f.video_id is not null as favorite, coalesce(n.note_count, 0) as note_count,
               count(*) over ()::int as total
          from library_items li
          join videos v on v.id = li.video_id
@@ -425,9 +430,14 @@ export class Repository {
            select count(*)::int as watch_count, max(watched_at) as last_watched_at
              from watch_events we where we.user_id = li.user_id and we.video_id = v.id
          ) w on true
+         left join favorites f on f.user_id = li.user_id and f.video_id = v.id
+         left join lateral (
+           select count(*)::int as note_count, string_agg(pn.text, ' ') as note_text
+             from personal_notes pn where pn.user_id = li.user_id and pn.video_id = v.id
+         ) n on true
         where li.user_id = $1
           and ${statusCondition[query.filter]}
-          and ($2::text is null or pke_unaccent(concat_ws(' ', v.title, v.channel_name, v.youtube_id)) ilike pke_unaccent($2::text))
+          and ($2::text is null or pke_unaccent(concat_ws(' ', v.title, v.channel_name, v.youtube_id, n.note_text)) ilike pke_unaccent($2::text))
         order by coalesce(w.last_watched_at, li.added_at) desc, v.id
         limit $3 offset $4`,
       [userId, like, query.limit, query.offset],
