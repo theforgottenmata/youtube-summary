@@ -250,6 +250,9 @@ export interface RecallCard {
   box: number;
   reviews: number;
   video: { id: string; title: string | null; youtubeId: string };
+  /** Nejbližší téma Přehledu (učení / zábava). */
+  topic: { label: string; kind: 'learn' | 'fun' | null } | null;
+  favorite: boolean;
   url: string | null;
   startS: number | null;
 }
@@ -269,7 +272,7 @@ export interface ActionItem {
 }
 
 export interface LearnState {
-  recall: { cards: RecallCard[]; due: number; reviewedThisSession: number; sessionLimit: number };
+  recall: { cards: RecallCard[]; due: number; dueFun: number; reviewedThisSession: number; sessionLimit: number };
   actions: { followUps: ActionItem[]; planned: ActionItem[]; offers: ActionItem[] };
 }
 

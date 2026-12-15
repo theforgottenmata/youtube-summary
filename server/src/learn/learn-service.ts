@@ -154,7 +154,7 @@ export class LearnService {
     ]);
     const followIds = new Set(followUps.map((f) => f.id));
     return {
-      recall: { cards: cards.map(cardView), due, reviewedThisSession: reviewed, sessionLimit: DAILY_REVIEWS },
+      recall: { cards: cards.map(cardView), due: due.due, dueFun: due.fun, reviewedThisSession: reviewed, sessionLimit: DAILY_REVIEWS },
       actions: {
         followUps: followUps.map(actionView),
         planned: planned.filter((p) => !followIds.has(p.id)).map(actionView),
@@ -172,6 +172,17 @@ export class LearnService {
     const next = scheduleReview(card.box, knew, now);
     await this.#repo.saveReview(cardId, { ...next, knew, now });
     return next;
+  }
+
+  /** „Neopakovat“ otázku, nebo celé video (`scope: 'video'`). Nepočítá se do limitu posezení. */
+  async dismiss(userId: string, cardId: string, body: unknown): Promise<{ dismissed: number }> {
+    const scope = (body as { scope?: unknown } | null)?.scope ?? 'card';
+    if (scope !== 'card' && scope !== 'video') throw new LearnError('INVALID_SCOPE', 'Rozsah musí být card, nebo video.');
+    const videoId = await this.#repo.cardVideo(userId, cardId);
+    if (!videoId) throw new LearnError('NOT_FOUND', 'Otázka neexistuje.', 404);
+    const now = this.#now();
+    const dismissed = await this.#repo.dismiss(userId, scope === 'video' ? { videoId } : { cardId }, now);
+    return { dismissed };
   }
 
   async updateAction(userId: string, id: string, body: unknown): Promise<ReturnType<typeof actionView>> {
@@ -200,6 +211,8 @@ function cardView(c: DueCardRow) {
     box: c.box,
     reviews: c.reviews,
     video: { id: c.video_id, title: c.title, youtubeId: c.youtube_id },
+    topic: c.topic_label ? { label: c.topic_label, kind: c.topic_kind } : null,
+    favorite: c.favorite,
     url: c.start_s != null ? timestampUrl(c.youtube_id, c.start_s) : null,
     startS: c.start_s,
   };

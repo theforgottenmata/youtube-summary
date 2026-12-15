@@ -74,6 +74,11 @@ export class ApiService {
     return firstValueFrom(this.#http.get<LearnState>('/api/learn'));
   }
 
+  /** „Neopakovat“ jednu otázku, nebo všechny otázky z jejího videa. */
+  dismissCard(id: string, scope: 'card' | 'video'): Promise<{ dismissed: number }> {
+    return firstValueFrom(this.#http.post<{ dismissed: number }>(`/api/learn/cards/${encodeURIComponent(id)}/dismiss`, { scope }));
+  }
+
   reviewCard(id: string, knew: boolean): Promise<unknown> {
     return firstValueFrom(this.#http.post(`/api/learn/cards/${encodeURIComponent(id)}/review`, { knew }));
   }
