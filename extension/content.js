@@ -223,28 +223,80 @@
   });
 
   // --- titulky (pro lokální průběžné shrnutí v panelu) -------------------------------------
-  // Zdarma ze stránky YouTube: nejdřív seznam stop z HTML videa a jejich JSON; když ho YouTube
-  // nepustí (bez tokenu vrací prázdno), přepis z panelu „Zobrazit přepis“ ve stránce.
+  // Zdarma ze stránky YouTube, tři cesty od nejspolehlivější:
+  //  1. interní „get_transcript“ (to, co volá panel přepisu YouTube) s parametry z HTML videa,
+  //  2. stopy titulků (captionTracks → json3; bez tokenu je YouTube často vrátí prázdné),
+  //  3. panel „Zobrazit přepis“ ve stránce (otevře se a přečte).
+  // Když nic nevyjde, důvod každého kroku se vrátí (diagnostika pro uživatele).
 
   async function captions(id) {
-    const fromApi = await captionsFromTracks(id).catch(() => null);
-    if (fromApi?.cues.length) return { ok: true, source: 'titulky', ...fromApi };
-    const fromPanel = await captionsFromTranscriptPanel();
-    if (fromPanel.length) return { ok: true, source: 'přepis ve stránce', language: null, cues: fromPanel };
-    return { ok: false, reason: 'Video nemá titulky, nebo je YouTube nepustil.' };
+    const diag = [];
+    let html = '';
+    try {
+      html = await (await fetch(`/watch?v=${id}`, { credentials: 'include' })).text();
+    } catch (error) {
+      diag.push(`stránka videa: ${error?.message ?? error}`);
+    }
+    for (const [name, step] of [
+      ['přepis (API)', () => captionsFromTranscriptApi(html)],
+      ['titulky', () => captionsFromTracks(html)],
+      ['přepis ve stránce', () => captionsFromTranscriptPanel()],
+    ]) {
+      try {
+        const res = await step();
+        if (res.cues?.length) return { ok: true, source: name, language: res.language ?? null, cues: res.cues };
+        diag.push(`${name}: ${res.why ?? 'prázdné'}`);
+      } catch (error) {
+        diag.push(`${name}: ${error?.message ?? error}`);
+      }
+    }
+    return { ok: false, reason: `Titulky se nepodařilo načíst (${diag.join('; ')}).` };
   }
 
-  async function captionsFromTracks(id) {
-    const html = await (await fetch(`/watch?v=${id}`, { credentials: 'include' })).text();
+  /** Hodnota řetězce za klíčem v HTML (např. "INNERTUBE_API_KEY":"…"). */
+  function htmlString(html, key) {
+    const m = html.match(new RegExp(`"${key}":"([^"]+)"`));
+    return m ? m[1] : null;
+  }
+
+  async function captionsFromTranscriptApi(html) {
+    const params = html.match(/"getTranscriptEndpoint":\{"params":"([^"]+)"/)?.[1];
+    if (!params) return { why: 'video nemá přepis' };
+    const key = htmlString(html, 'INNERTUBE_API_KEY');
+    const clientVersion = htmlString(html, 'INNERTUBE_CLIENT_VERSION') ?? '2.20250101.00.00';
+    const res = await fetch(`/youtubei/v1/get_transcript?prettyPrint=false${key ? `&key=${key}` : ''}`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion, hl: 'cs' } }, params: params.replace(/\\u003d/g, '=') }),
+    });
+    if (!res.ok) return { why: `HTTP ${res.status}` };
+    const segments = [];
+    // Segmenty jsou hluboko v odpovědi; projít strom a vzít každý transcriptSegmentRenderer.
+    (function walk(node) {
+      if (!node || typeof node !== 'object') return;
+      if (node.transcriptSegmentRenderer) segments.push(node.transcriptSegmentRenderer);
+      for (const value of Object.values(node)) walk(value);
+    })(await res.json());
+    const cues = segments
+      .map((seg) => ({
+        s: Number(seg.startMs ?? 0) / 1000,
+        text: (seg.snippet?.runs ?? []).map((r) => r.text ?? '').join('').replace(/\s+/g, ' ').trim() || seg.snippet?.simpleText?.trim() || '',
+      }))
+      .filter((c) => c.text && Number.isFinite(c.s));
+    return cues.length ? { cues } : { why: 'odpověď bez segmentů' };
+  }
+
+  async function captionsFromTracks(html) {
     const tracks = jsonArrayAfter(html, '"captionTracks":');
-    if (!tracks) return null;
+    if (!tracks?.length) return { why: 'žádné stopy' };
     // Ruční titulky před automatickými; čeština a angličtina napřed.
     const rank = (t) => (t.kind === 'asr' ? 10 : 0) + (['cs', 'en'].includes(t.languageCode) ? 0 : 5);
     const track = [...tracks].sort((a, b) => rank(a) - rank(b))[0];
-    if (!track?.baseUrl) return null;
+    if (!track?.baseUrl) return { why: 'stopa bez adresy' };
     const res = await fetch(`${track.baseUrl}&fmt=json3`, { credentials: 'include' });
     const text = await res.text();
-    if (!text.trim()) return null;
+    if (!text.trim()) return { why: `${tracks.length} stop, YouTube vrátil prázdno` };
     const cues = (JSON.parse(text).events ?? [])
       .filter((e) => e.segs)
       .map((e) => ({ s: (e.tStartMs ?? 0) / 1000, text: e.segs.map((x) => x.utf8 ?? '').join('').replace(/\s+/g, ' ').trim() }))
@@ -273,29 +325,52 @@
     return null;
   }
 
+  /** Čas „1:02:03“ / „0:05“ na začátku textu segmentu → sekundy a zbytek textu. */
+  function splitStamp(raw) {
+    const m = raw.replace(/\s+/g, ' ').trim().match(/^((?:\d+:)?\d{1,2}:\d{2})\s*(.*)$/);
+    if (!m) return null;
+    return { s: m[1].split(':').map(Number).reduce((acc, n) => acc * 60 + n, 0), text: m[2].trim() };
+  }
+
+  /** Segmenty přepisu ve stránce (starý i nový vzhled YouTube). */
   function readTranscriptPanel() {
-    return [...document.querySelectorAll('ytd-transcript-segment-renderer')]
+    const els = document.querySelectorAll('ytd-transcript-segment-renderer, transcript-segment-view-model');
+    return [...els]
       .map((el) => {
-        const stamp = el.querySelector('.segment-timestamp')?.textContent?.trim() ?? '';
-        const parts = stamp.split(':').map(Number);
-        const s = parts.reduce((acc, n) => acc * 60 + n, 0);
-        return { s, text: el.querySelector('.segment-text')?.textContent?.replace(/\s+/g, ' ').trim() ?? '' };
+        const stamp = el.querySelector('.segment-timestamp')?.textContent;
+        const text = el.querySelector('.segment-text')?.textContent;
+        if (stamp && text) return splitStamp(`${stamp} ${text}`);
+        return splitStamp(el.innerText ?? el.textContent ?? '');
       })
-      .filter((c) => c.text && Number.isFinite(c.s));
+      .filter((c) => c && c.text && Number.isFinite(c.s));
+  }
+
+  /** Tlačítko „Zobrazit přepis“ / „Show transcript“ (případně po rozbalení popisu videa). */
+  function transcriptButton() {
+    const label = /zobrazit přepis|show transcript|přepis|transcript/i;
+    const inSection = document.querySelector('ytd-video-description-transcript-section-renderer button');
+    if (inSection) return inSection;
+    return [...document.querySelectorAll('button, tp-yt-paper-button, yt-button-shape button')]
+      .find((b) => label.test(b.getAttribute('aria-label') ?? '') || label.test(b.textContent?.trim() ?? '')) ?? null;
   }
 
   async function captionsFromTranscriptPanel() {
     let cues = readTranscriptPanel();
-    if (cues.length) return cues;
-    // Otevřít „Zobrazit přepis“ v popisu videa (YouTube ho pak ukáže vpravo).
-    const button = document.querySelector('ytd-video-description-transcript-section-renderer button');
-    if (!button) return [];
+    if (cues.length) return { cues };
+    let button = transcriptButton();
+    if (!button) {
+      // Tlačítko bývá až v rozbaleném popisu.
+      document.querySelector('#description-inline-expander #expand, ytd-text-inline-expander #expand, #description #expand')?.click();
+      await new Promise((r) => setTimeout(r, 400));
+      button = transcriptButton();
+    }
+    if (!button) return { why: 'tlačítko „Zobrazit přepis“ nenalezeno' };
     button.click();
-    for (let i = 0; i < 20 && !cues.length; i++) {
+    for (let i = 0; i < 24 && !cues.length; i++) {
       await new Promise((r) => setTimeout(r, 250));
       cues = readTranscriptPanel();
     }
-    return cues;
+    return cues.length ? { cues } : { why: 'panel se otevřel, ale bez segmentů' };
   }
 
   let lastAnnounced = null;
