@@ -23,6 +23,9 @@ export interface DueCardRow {
   video_id: string;
   youtube_id: string;
   title: string | null;
+  topic_label: string | null;
+  topic_kind: 'learn' | 'fun' | null;
+  favorite: boolean;
 }
 
 export type ActionStatus = 'open' | 'planned' | 'done' | 'skipped';
@@ -54,6 +57,35 @@ const LIBRARY_NOTES = `
   select n.* from video_notes n
     join videos v on v.id = n.video_id and v.current_analysis_run_id = n.analysis_run_id
     join library_items li on li.video_id = v.id and li.user_id = $1`;
+
+/** Splatné otázky s tématem videa (nejbližší téma posledního Přehledu) a prioritou. */
+const DUE_CARDS = `
+  with profile as (select id from overview_profiles where user_id = $1 order by created_at desc limit 1),
+  due as (
+    select c.id, c.box, c.reviews, c.due_at, q.question, q.answer, q.start_s, q.position,
+           v.id as video_id, v.youtube_id, v.title, t.label as topic_label, t.kind as topic_kind,
+           (f.video_id is not null) as favorite
+      from recall_cards c
+      join recall_questions q on q.id = c.question_id
+      join video_notes n on n.id = q.note_id
+      join videos v on v.id = n.video_id
+      left join favorites f on f.user_id = c.user_id and f.video_id = v.id
+      left join lateral (
+        select ot.label, ot.kind
+          from overview_topic_videos otv
+          join overview_topics ot on ot.id = otv.topic_id and ot.profile_id = (select id from profile)
+         where otv.video_id = v.id
+         order by otv.similarity desc
+         limit 1
+      ) t on true
+     where c.user_id = $1 and not c.retired and c.due_at <= $2
+  ),
+  ranked as (
+    select *,
+           row_number() over (partition by video_id order by due_at, position) as per_video,
+           case when favorite then 3 when topic_kind = 'learn' then 2 when topic_kind = 'fun' then 0 else 1 end as priority
+      from due
+  )`;
 
 export class LearnRepository {
   readonly #db: PGlite;
@@ -117,28 +149,56 @@ export class LearnRepository {
     return affectedRows ?? 0;
   }
 
+  /**
+   * Otázky na teď: napřed videa z témat učení a oblíbená, zábavná až nakonec; videa se
+   * střídají (z každého jedna, než přijde druhá), aby posezení nebylo o jednom videu.
+   */
   async dueCards(userId: string, now: Date, limit: number): Promise<DueCardRow[]> {
     if (limit <= 0) return [];
     const { rows } = await this.#db.query<DueCardRow>(
-      `select c.id, c.box, c.reviews, q.question, q.answer, q.start_s, v.id as video_id, v.youtube_id, v.title
-         from recall_cards c
-         join recall_questions q on q.id = c.question_id
-         join video_notes n on n.id = q.note_id
-         join videos v on v.id = n.video_id
-        where c.user_id = $1 and not c.retired and c.due_at <= $2
-        order by c.due_at, q.position
+      `${DUE_CARDS}
+       select id, box, reviews, question, answer, start_s, video_id, youtube_id, title, topic_label, topic_kind, favorite
+         from ranked
+        order by priority = 0, per_video, priority desc, due_at, position
         limit $3`,
       [userId, now, limit],
     );
     return rows;
   }
 
-  async countDue(userId: string, now: Date): Promise<number> {
-    const { rows } = await this.#db.query<{ n: number }>(
-      `select count(*)::int as n from recall_cards where user_id = $1 and not retired and due_at <= $2`,
+  /** Kolik otázek čeká: z učení a ostatních zvlášť od zábavy (ta se ukáže, jen když nic jiného není). */
+  async countDue(userId: string, now: Date): Promise<{ due: number; fun: number }> {
+    const { rows } = await this.#db.query<{ due: number; fun: number }>(
+      `${DUE_CARDS}
+       select count(*) filter (where priority > 0)::int as due, count(*) filter (where priority = 0)::int as fun from ranked`,
       [userId, now],
     );
-    return rows[0]?.n ?? 0;
+    return { due: rows[0]?.due ?? 0, fun: rows[0]?.fun ?? 0 };
+  }
+
+  /** „Neopakovat“: jedna otázka, nebo všechny otázky z videa. Vrací počet vyřazených. */
+  async dismiss(userId: string, target: { cardId: string } | { videoId: string }, now: Date): Promise<number> {
+    const { affectedRows } = 'cardId' in target
+      ? await this.#db.query(
+          `update recall_cards set retired = true, dismissed_at = $3 where user_id = $1 and id = $2 and not retired`,
+          [userId, target.cardId, now],
+        )
+      : await this.#db.query(
+          `update recall_cards c set retired = true, dismissed_at = $3
+             from recall_questions q join video_notes n on n.id = q.note_id
+            where c.question_id = q.id and c.user_id = $1 and n.video_id = $2 and not c.retired`,
+          [userId, target.videoId, now],
+        );
+    return affectedRows ?? 0;
+  }
+
+  async cardVideo(userId: string, cardId: string): Promise<string | null> {
+    const { rows } = await this.#db.query<{ video_id: string }>(
+      `select n.video_id from recall_cards c join recall_questions q on q.id = c.question_id join video_notes n on n.id = q.note_id
+        where c.user_id = $1 and c.id = $2`,
+      [userId, cardId],
+    );
+    return rows[0]?.video_id ?? null;
   }
 
   async countReviewedSince(userId: string, since: Date): Promise<number> {

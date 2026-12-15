@@ -158,6 +158,45 @@ describe('opakování na dnešek', () => {
   });
 });
 
+describe('výběr otázek a „neopakovat“', () => {
+  test('videa se střídají, zábava až nakonec, oblíbené napřed; neopakovat otázku i celé video', async () => {
+    const [a, b, c] = [await importVideo('LEARNVIDEO1'), await importVideo('LEARNVIDEO2'), await importVideo('FUNVIDEO001')];
+    const three = { questions: [...QUESTIONS.questions, { question: 'Kolikrát týdně trénovat visy?', answer: 'Dvakrát.', start_s: 190 }] };
+    const learn = learnService(fakeClient([modelResponse(three), modelResponse(three), modelResponse(three)]).client);
+    await learn.generateMissing();
+    // Přehled: první dvě videa učení, třetí zábava.
+    const { rows: [profile] } = await db.query<{ id: string }>(
+      `insert into overview_profiles (user_id, model, videos_used, watches_used, labeled_by) values ($1, 'm', 3, 3, 'test') returning id`, [USER]);
+    const centroid = `[${Array(768).fill(0.01).join(',')}]`;
+    for (const [video, kind, label] of [[a, 'learn', 'Trénink prstů'], [b, 'learn', 'Trénink prstů 2'], [c, 'fun', 'Lezecké výkony']] as const) {
+      const { rows: [topic] } = await db.query<{ id: string }>(
+        `insert into overview_topics (profile_id, position, label, kind, video_count, watch_count, share, trend, monthly, channels, centroid, example_video_ids)
+         values ($1, 0, $2, $3, 1, 1, 0.3, 'steady', '{}', '[]', $4::vector, '[]') returning id`, [profile!.id, label, kind, centroid]);
+      await db.query(`insert into overview_topic_videos (topic_id, video_id, similarity) values ($1, $2, 0.9)`, [topic!.id, video]);
+    }
+    now = new Date(Date.now() + 13 * 3600 * 1000);
+    const today = await learn.today(USER);
+    assert.deepEqual(today.recall.cards.map((x) => x.video.youtubeId), ['LEARNVIDEO1', 'LEARNVIDEO2', 'LEARNVIDEO1', 'LEARNVIDEO2', 'LEARNVIDEO1'],
+      'střídání videí, zábava se do pěti nedostane');
+    assert.equal(today.recall.cards[0]!.topic?.label, 'Trénink prstů');
+    assert.deepEqual([today.recall.due, today.recall.dueFun], [6, 3]);
+
+    // Oblíbené video jde napřed.
+    await db.query(`insert into favorites (user_id, video_id) values ($1, $2)`, [USER, b]);
+    assert.equal((await learn.today(USER)).recall.cards[0]!.video.youtubeId, 'LEARNVIDEO2');
+
+    // Neopakovat jednu otázku, pak celé video.
+    const first = (await learn.today(USER)).recall.cards[0]!;
+    assert.deepEqual(await learn.dismiss(USER, first.id, { scope: 'card' }), { dismissed: 1 });
+    assert.deepEqual(await learn.dismiss(USER, (await learn.today(USER)).recall.cards[0]!.id, { scope: 'video' }), { dismissed: 2 });
+    const left = await learn.today(USER);
+    assert.ok(!left.recall.cards.some((x) => x.video.youtubeId === 'LEARNVIDEO2'));
+    assert.equal(left.recall.reviewedThisSession, 0, 'vyřazení se nepočítá do limitu posezení');
+    await assert.rejects(learn.dismiss(USER, first.id, { scope: 'vse' }), /card, nebo video/);
+    await assert.rejects(learn.dismiss('jiny', first.id, {}), /neexistuje/);
+  });
+});
+
 describe('vyzkoušej', () => {
   test('nabídka: nejvýš 2 body z jednoho videa', async () => {
     const many = { ...NOTE, actions: [1, 2, 3, 4, 5].map((i) => ({ text: `Krok ${i}`, start_s: i * 10 })) };

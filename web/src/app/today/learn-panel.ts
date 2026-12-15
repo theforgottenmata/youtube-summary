@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ApiService, errorMessage } from '../core/api.service';
@@ -19,28 +19,39 @@ import type { ActionItem, ActionStatus, LearnState } from '../core/api.types';
     }
     @if (state(); as s) {
       @if (card(); as c) {
-        <section class="panel recall" aria-labelledby="recall-title">
+        <section class="panel recall" aria-labelledby="recall-title" (keydown)="onKey($event)" tabindex="-1" #recall>
           <header>
             <h2 id="recall-title">Připomeň si</h2>
-            <span class="muted small">{{ s.recall.reviewedThisSession + 1 }} / {{ sessionTotal() }}</span>
+            <span class="muted small" [title]="'Čeká celkem ' + s.recall.due + (s.recall.dueFun ? ' (+ ' + s.recall.dueFun + ' ze zábavy)' : '')">
+              {{ s.recall.reviewedThisSession + 1 }} / {{ sessionTotal() }}
+            </span>
           </header>
+          <p class="context small">
+            @if (c.favorite) { <span class="tag fav">⭐ oblíbené</span> }
+            @if (c.topic; as t) { <span class="tag" [class.learn]="t.kind === 'learn'">{{ t.label }}</span> }
+            <a class="muted" [routerLink]="['/videos', c.video.id]">{{ c.video.title ?? c.video.youtubeId }}</a>
+          </p>
           <p class="question">{{ c.question }}</p>
           @if (revealed()) {
             <p class="answer">{{ c.answer }}</p>
-            <p class="muted small source">
-              <a [routerLink]="['/videos', c.video.id]">{{ c.video.title ?? c.video.youtubeId }}</a>
-              @if (c.url) { · <a class="mono" [href]="c.url" target="_blank" rel="noopener noreferrer">▶ {{ time(c.startS!) }}</a> }
-            </p>
+            @if (c.url) {
+              <p class="muted small source"><a class="mono" [href]="c.url" target="_blank" rel="noopener noreferrer">▶ Pustit pasáž od {{ time(c.startS!) }}</a></p>
+            }
             <div class="buttons">
-              <button type="button" class="btn btn-primary" (click)="review(true)" [disabled]="busy()">Věděl jsem</button>
-              <button type="button" class="btn" (click)="review(false)" [disabled]="busy()">Nevěděl jsem</button>
+              <button type="button" class="btn btn-primary" (click)="review(true)" [disabled]="busy()" title="Klávesa →">Věděl jsem</button>
+              <button type="button" class="btn" (click)="review(false)" [disabled]="busy()" title="Klávesa ←">Nevěděl jsem</button>
             </div>
           } @else {
             <div class="buttons">
-              <button type="button" class="btn btn-primary" (click)="revealed.set(true)">Ukázat odpověď</button>
+              <button type="button" class="btn btn-primary" (click)="reveal()" title="Mezerník">Ukázat odpověď</button>
             </div>
             <p class="muted small">Zkus si nejdřív odpověď vybavit sám. Právě to vybavování ukládá věci do paměti.</p>
           }
+          <div class="skip small">
+            <button type="button" class="link" (click)="dismiss('card')" [disabled]="busy()">Tohle neopakovat</button>
+            <button type="button" class="link" (click)="dismiss('video')" [disabled]="busy()">Nic z tohoto videa</button>
+            <span class="muted keys">mezerník = odpověď · → věděl · ← nevěděl</span>
+          </div>
         </section>
       } @else if (s.recall.reviewedThisSession > 0) {
         <p class="panel done small">
@@ -124,7 +135,18 @@ import type { ActionItem, ActionStatus, LearnState } from '../core/api.types';
     .panel h2 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0; }
     .recall { border-left: 3px solid var(--accent); }
     .follow { border-left: 3px solid var(--ok); }
+    .recall:focus { outline: none; }
+    .context { display: flex; flex-wrap: wrap; gap: 0.375rem; align-items: center; margin: 0 0 0.5rem; }
+    .context a { color: var(--muted); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+    .context a:hover { color: var(--fg); text-decoration: underline; }
+    .tag { padding: 0.0625rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+    .tag.learn { border-color: var(--accent); color: var(--accent); }
+    .tag.fav { border-color: #ca8a04; color: #a16207; }
     .question { font-size: 1.125rem; font-weight: 600; margin: 0 0 0.75rem; }
+    .skip { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; margin-top: 0.75rem; padding-top: 0.625rem; border-top: 1px solid var(--border); }
+    .skip .link { margin-left: 0; }
+    .keys { margin-left: auto; }
+    @media (hover: none) { .keys { display: none; } }
     .answer { margin: 0 0 0.25rem; }
     .source { margin: 0 0 0.75rem; }
     .source a { color: inherit; }
@@ -161,6 +183,7 @@ export class LearnPanel {
     return r ? r.reviewedThisSession + r.cards.length : 0;
   });
   protected readonly time = formatTime;
+  private readonly recallEl = viewChild<ElementRef<HTMLElement>>('recall');
 
   constructor() {
     void this.load();
@@ -175,11 +198,41 @@ export class LearnPanel {
     }
   }
 
+  protected reveal(): void {
+    this.revealed.set(true);
+    // Fokus na kartu, aby šlo pokračovat klávesami.
+    queueMicrotask(() => this.recallEl()?.nativeElement.focus({ preventScroll: true }));
+  }
+
   protected async review(knew: boolean): Promise<void> {
     const c = this.card();
     if (!c) return;
     await this.#run(() => this.#api.reviewCard(c.id, knew));
     this.revealed.set(false);
+    queueMicrotask(() => this.recallEl()?.nativeElement.focus({ preventScroll: true }));
+  }
+
+  protected async dismiss(scope: 'card' | 'video'): Promise<void> {
+    const c = this.card();
+    if (!c) return;
+    if (scope === 'video' && !confirm(`Už neopakovat nic z videa „${c.video.title ?? c.video.youtubeId}“?`)) return;
+    await this.#run(() => this.#api.dismissCard(c.id, scope));
+    this.revealed.set(false);
+  }
+
+  /** Mezerník ukáže odpověď, šipky ohodnotí (jen když je fokus v kartě, ne v textovém poli). */
+  protected onKey(event: KeyboardEvent): void {
+    if (this.busy() || (event.target as HTMLElement).closest('textarea, input')) return;
+    if (!this.revealed() && (event.key === ' ' || event.key === 'Enter')) {
+      event.preventDefault();
+      this.reveal();
+    } else if (this.revealed() && event.key === 'ArrowRight') {
+      event.preventDefault();
+      void this.review(true);
+    } else if (this.revealed() && event.key === 'ArrowLeft') {
+      event.preventDefault();
+      void this.review(false);
+    }
   }
 
   /** `fromPlanned`: odpověď z rozbaleného seznamu → přesunout položku mezi návraty, kde je pole na výsledek. */

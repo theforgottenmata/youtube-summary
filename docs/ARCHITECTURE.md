@@ -172,6 +172,9 @@ Teď Postgres FTS: konfigurace `simple`, bez diakritiky, každé slovo se hledá
 - `action_items` (osobní): body `actions` ze zápisku podle pozice, stavy open → planned → done/skipped; návrat 7 dní po „zkusím“. Výsledky (`done` s textem) dostane znalostní karta tématu jako „co uživatel vyzkoušel“ a jsou součástí otisku karty (bez nich se otisk nemění, karty se nepřepočítají).
 - **[fakt, 10. 12. 2026]** 6 skutečných zápisků: otázky na principy a „proč“, ceny a názvy vynechané, cover písně 0 otázek; 2–3 tis. tokenů na zápisek.
 
+Výběr otázek (prosinec 2026): splatné otázky se řadí podle priority videa – oblíbené (3), téma učení (2), bez tématu (1), zábava (0, jen když nic jiného) – a videa se střídají (`row_number() over (partition by video)`), aby posezení nebylo o jednom videu. „Neopakovat“ vyřadí otázku nebo všechny otázky videa (`retired`, `dismissed_at`, migrace 028) a nepočítá se do limitu posezení. Zadání `recall-v2`: 0–3 krátké konkrétní otázky, bez vágních „jaký vliv…“ a bez výkonů/příběhu; platí pro nové zápisky.
+**[fakt, 15. 12. 2026]** Před úpravou: z 5 otázek posezení 4 z jednoho videa (lezecký přelez), 92 splatných.
+
 ### 7d. Přínos z popisu
 
 `TakeawayService` (`video_takeaways`, sdílené k videu): videa zhlédnutá v okně stránky Dnes bez hudby a s načteným popisem → dávky po 15 → jedno textové volání `{items: [{index, takeaway}]}`; prázdná věta = popis nic neříká (uloží se `text = null`, nevymýšlí se). Spouští se na pozadí při `GET /api/today` (předtím `VideoDetailsFetcher.runOnce` pro nově zhlédnutá videa); znovu jen při změně názvu/popisu (`input_hash`) nebo verze zadání. Nečitelný výstup se uloží bez vět, aby se dávka neplatila při každém otevření.

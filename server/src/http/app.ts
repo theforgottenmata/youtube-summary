@@ -854,6 +854,9 @@ export function createApp(options: AppOptions): Server {
         learn.schedule(); // otázky k novým zápiskům na pozadí
         return send(res, 200, await learn.today(userId));
       }
+      if (method === 'POST' && (match = path.match(new RegExp(`^/api/learn/cards/(${UUID})/dismiss$`)))) {
+        return send(res, 200, await learn.dismiss(userId, match[1]!, await readJson(req)));
+      }
       if (method === 'POST' && (match = path.match(new RegExp(`^/api/learn/cards/(${UUID})/review$`)))) {
         const body = (await readJson(req)) as { knew?: unknown } | null;
         const result = await learn.review(userId, match[1]!, body?.knew);
