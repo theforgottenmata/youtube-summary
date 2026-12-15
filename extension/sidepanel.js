@@ -345,12 +345,14 @@ async function startLocal() {
   const id = view.youtubeId;
   view.local = { status: 'Zjišťuji, jestli Chrome má vestavěnou AI…', error: null, note: null, chunks: [], cues: null, lastS: 0, busy: false, summarizer: null };
   updateLive();
+  // Překladač spustit hned na kliknutí: stažení jazykového balíčku Chrome dovolí jen krátce po akci uživatele.
+  const translating = startTranslator(id);
   const Api = globalThis.Summarizer;
   if (!Api) {
     setLocal({ error: 'Tento Chrome vestavěnou AI (Summarizer API) nemá. Potřebuje Chrome 138+ na podporovaném počítači.' });
     return;
   }
-  const base = { type: 'key-points', format: 'plain-text', length: 'short', sharedContext: 'Průběžné shrnutí videa z YouTube podle titulků.' };
+  const base = { type: 'key-points', format: 'plain-text', length: 'short', sharedContext: 'Running summary of a YouTube video from its captions.' };
   let options = null;
   let availability = 'unavailable';
   for (const lang of ['cs', 'en']) {
@@ -370,8 +372,16 @@ async function startLocal() {
   }
   setLocal({
     status: availability === 'available' ? 'Spouštím model…' : 'Stahuji model do Chromu (jednou, může trvat několik minut)…',
-    note: options.outputLanguage === 'en' ? 'Shrnuje anglicky – češtinu vestavěná AI zatím neumí.' : null,
+    note: null,
   });
+  if (options.outputLanguage === 'en') {
+    // Shrnutí anglicky → lokální překladač Chromu do češtiny (když ho Chrome má).
+    void translating.then((translator) => {
+      if (view.youtubeId !== id || !view.local) return;
+      if (translator) setLocal({ translator, note: 'Shrnuje anglicky a překládá do češtiny – obojí lokálně v Chromu.' });
+      else setLocal({ note: 'Shrnuje anglicky – český překladač Chrome tu není k dispozici.' });
+    });
+  }
   try {
     const summarizer = await Api.create({
       ...options,
@@ -397,6 +407,42 @@ async function startLocal() {
   void stepLocal();
 }
 
+/** Lokální překladač angličtina → čeština (Translator API); null, když ho Chrome nemá. */
+async function startTranslator(id) {
+  const Api = globalThis.Translator;
+  if (!Api) return null;
+  const pair = { sourceLanguage: 'en', targetLanguage: 'cs' };
+  try {
+    if ((await Api.availability(pair)) === 'unavailable') return null;
+    return await Api.create({
+      ...pair,
+      monitor(m) {
+        m.addEventListener('downloadprogress', (e) => {
+          if (view.youtubeId === id && view.local && !view.local.summarizer) return; // stav ukazuje stahování shrnovače
+          if (view.youtubeId === id && view.local) setLocal({ note: `Stahuji český překladač: ${Math.round(e.loaded * 100)} %` });
+        });
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Překlad po řádcích, aby zůstaly odrážky; při chybě anglický originál. */
+async function translate(translator, text) {
+  try {
+    const lines = text.split('\n');
+    const out = [];
+    for (const line of lines) {
+      const m = line.match(/^(\s*[*•-]\s*)(.*)$/);
+      out.push(m ? m[1] + (m[2] ? await translator.translate(m[2]) : '') : line.trim() ? await translator.translate(line) : line);
+    }
+    return out.join('\n');
+  } catch {
+    return text;
+  }
+}
+
 /** Další kus: text titulků od posledního shrnutí do aktuálního času → 1–3 body. */
 async function stepLocal() {
   const l = view.local;
@@ -409,10 +455,11 @@ async function stepLocal() {
   l.busy = true;
   setLocal({ status: 'Shrnuji…' });
   try {
-    const summary = await l.summarizer.summarize(text);
+    const english = (await l.summarizer.summarize(text)).trim();
+    const summary = view.local?.translator ? await translate(view.local.translator, english) : english;
     if (view.youtubeId !== id || !view.local) return;
     const cur = view.local;
-    setLocal({ chunks: [...cur.chunks, { fromS: cur.lastS, toS, text: summary.trim() }], lastS: toS, busy: false, status: `Další shrnutí v ${fmt(toS + LOCAL_EVERY_S)}.` });
+    setLocal({ chunks: [...cur.chunks, { fromS: cur.lastS, toS, text: summary }], lastS: toS, busy: false, status: `Další shrnutí v ${fmt(toS + LOCAL_EVERY_S)}.` });
   } catch (error) {
     setLocal({ busy: false, error: `Shrnutí selhalo: ${error?.message ?? error}` });
   }
