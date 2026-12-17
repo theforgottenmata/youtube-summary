@@ -53,7 +53,7 @@ details.footer summary { cursor: pointer; color: var(--muted); margin-top: 10px;
 .ok { color: #16a34a; } .bad { color: #c2410c; } .warn { color: #a16207; }
 form { display: grid; gap: 8px; margin-top: 8px; }
 form input[type=number] { width: 64px; }
-form input[type=text] { width: 100%; box-sizing: border-box; }
+form input[type=text], form input[type=password] { width: 100%; box-sizing: border-box; }
 
 .goals { gap: 4px; }
 .goal { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; align-items: center; }

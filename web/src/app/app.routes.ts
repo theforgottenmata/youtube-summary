@@ -13,5 +13,6 @@ export const routes: Routes = [
   { path: 'overview/:id', loadComponent: () => import('./overview/topic-page').then((m) => m.TopicPage), title: 'Téma' },
   { path: 'discover', loadComponent: () => import('./discover/discover-page').then((m) => m.DiscoverPage), title: 'Objevuj' },
   { path: 'usage', loadComponent: () => import('./usage/usage-page').then((m) => m.UsagePage), title: 'Útrata' },
+  { path: 'login', loadComponent: () => import('./login/login-page').then((m) => m.LoginPage), title: 'Přihlášení' },
   { path: '**', redirectTo: '' },
 ];

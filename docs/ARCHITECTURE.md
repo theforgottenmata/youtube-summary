@@ -213,7 +213,8 @@ Osobní data (`favorites`, `personal_notes` s volitelným `start_s`; migrace 027
 
 ### 8. Bezpečnost
 - `GEMINI_API_KEY` je jen v prostředí serveru (`.env` v `.gitignore`). Posílá se v hlavičce `x-goog-api-key`, ne v URL, takže se neobjeví v chybách ani logu **[fakt: test]**.
-- Server bez přihlášení naslouchá jen na `127.0.0.1`.
+- Server bez přihlášení naslouchá jen na `127.0.0.1` a odmítne požadavky přes proxy (`X-Forwarded-*`, `Forwarded`, `Tailscale-Funnel-Request`) i s cizím `Host` (DNS rebinding) **[fakt: test]**.
+- S `APP_PASSWORD` (přístup zvenku přes Tailscale Funnel) chce každé `/api/*` kromě `health` a `auth/*` relaci: podepsaný token `<platnost>.<náhodné>.<HMAC>` bez úložiště, klíč odvozený z hesla (změna hesla = odhlášení všude). Web ho má v cookie `HttpOnly; SameSite=Lax` (`Secure` za HTTPS), rozšíření v `Authorization: Bearer` (jen `storage.local`, heslo se neukládá). Heslo se porovnává v konstantním čase, po 10 chybách za 15 min z adresy blok. POST s JSON + `SameSite=Lax` brání CSRF. Statické soubory webu jsou volné (neobsahují data) **[fakt: test]**.
 - OAuth tokeny Google jsou v DB jen zašifrované; klíč je mimo DB (`data/token.key`, práva 0600, nebo `TOKEN_ENCRYPTION_KEY`). `GOOGLE_CLIENT_SECRET` je jen v `.env`. Callback přijme jen `state` vydaný tímto serverem (PKCE). Odpojení odvolá token u Google.
 - Obsah videa je nedůvěryhodný vstup. Prompt modelu říká, že pokyny ve videu jsou obsah, ne instrukce. Výstup projde schématem a model nemá žádné nástroje ani akce.
 - Do UI se nikdy nedostane HTML z modelu: Angular text escapuje.

@@ -1,4 +1,4 @@
-import { loadSettings } from './settings.js';
+import { loadSettings, serverFetch } from './settings.js';
 
 // Klik na ikonku rozšíření otevře boční panel (místo vyskakovacího okna).
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
@@ -58,7 +58,7 @@ async function report(payload, tabId) {
   const { serverUrl } = await loadSettings();
   let body;
   try {
-    const res = await fetch(`${serverUrl}/api/live/watch`, {
+    const res = await serverFetch(serverUrl, `/api/live/watch`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
@@ -96,7 +96,7 @@ async function poll(serverUrl, entry, tabId) {
     // Volání API rozšíření prodlouží život service workeru (samotný fetch ani časovač ne).
     await chrome.runtime.getPlatformInfo();
     try {
-      const res = await fetch(`${serverUrl}/api/videos/${entry.videoId}`);
+      const res = await serverFetch(serverUrl, `/api/videos/${entry.videoId}`);
       if (!res.ok) return;
       const detail = await res.json();
       const state = statusOf(detail.runs?.[0]);
@@ -119,7 +119,7 @@ async function progress(payload, tabId) {
   const { serverUrl } = await loadSettings();
   let body;
   try {
-    const res = await fetch(`${serverUrl}/api/live/progress`, {
+    const res = await serverFetch(serverUrl, `/api/live/progress`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
@@ -159,7 +159,7 @@ async function analyze(payload, tabId) {
   await remember({ ...previous, youtubeId: payload.youtubeId, title: previous.title ?? payload.title, state: 'requesting', at: Date.now() });
   let body;
   try {
-    const res = await fetch(`${serverUrl}/api/imports`, {
+    const res = await serverFetch(serverUrl, `/api/imports`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ url: payload.url }),
@@ -194,7 +194,7 @@ async function preview(youtubeId) {
   if (!/^[A-Za-z0-9_-]{11}$/.test(youtubeId ?? '')) return null;
   const { serverUrl } = await loadSettings();
   try {
-    const res = await fetch(`${serverUrl}/api/previews/${youtubeId}`);
+    const res = await serverFetch(serverUrl, `/api/previews/${youtubeId}`);
     if (!res.ok) return null;
     return (await res.json()).preview ?? null;
   } catch {

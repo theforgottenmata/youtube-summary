@@ -154,8 +154,18 @@ Instalace (Chrome, Edge, Brave, Arc): `chrome://extensions` → zapnout **Režim
 
 - Platí stejný denní limit jako u automatické analýzy: `AUTO_ANALYZE_DAILY_LIMIT` (výchozí 0 = vypnuto). Bez analýzy se video jen uloží do knihovny a vybrat ho jde na stránce Dnes nebo tlačítkem.
 - Shorts jsou ve výchozím stavu vypnuté; práh, Shorts a adresu serveru změníš v nastavení v bočním panelu.
-- Funguje jen v prohlížeči na počítači, kde běží server. Videa z mobilu nebo TV doplní denní synchronizace účtu (níže).
-- Rozšíření posílá jen ID, název a kanál sledovaného videa, a jen na `127.0.0.1`/`localhost`.
+- Bez hesla funguje jen v prohlížeči na počítači, kde běží server; z jiných počítačů viz **Přístup z jiných počítačů** níže. Videa z mobilu nebo TV doplní synchronizace účtu (níže).
+- Rozšíření posílá jen ID, název a kanál sledovaného videa, a jen na adresu serveru z nastavení.
+
+## Přístup z jiných počítačů (bez instalace)
+
+Server zůstane na jednom počítači a ostatní k němu přistupují přes prohlížeč – nic na ně neinstaluješ (kromě rozšíření, které se jen načte ze složky). Zdarma přes **Tailscale Funnel**, který serveru dá pevnou HTTPS adresu bez otevírání portů na routeru.
+
+1. **Heslo:** do `server/.env` dej `APP_PASSWORD=…` (aspoň 12 znaků; ulož si ho do správce hesel) a restartuj server. Pak každý požadavek na API potřebuje přihlášení: web ukáže stránku **Přihlášení** (relace 90 dní, cookie `HttpOnly`), rozšíření heslo jednou pošle a uloží si jen token. Změna hesla odhlásí všechna zařízení. Po 10 špatných pokusech za 15 min z jedné adresy se přihlášení na 15 min zablokuje.
+2. **Tailscale** na počítači se serverem: nainstaluj z tailscale.com/download, přihlas se a spusť `tailscale funnel --bg 3000` (při prvním spuštění odkazem povolíš HTTPS a Funnel). Vypíše adresu `https://<počítač>.<síť>.ts.net`. Server dál naslouchá jen na `127.0.0.1`; Funnel k němu přistupuje zevnitř.
+3. **Jiný počítač:** otevři adresu v prohlížeči a přihlas se. Rozšíření: na GitHubu *Code → Download ZIP*, rozbal, v `chrome://extensions` **Načíst rozbalené** → složka `extension`; v bočním panelu v **Nastavení** zadej adresu serveru a heslo (Chrome se zeptá na oprávnění k té adrese).
+
+Bez `APP_PASSWORD` server požadavky, které přišly přes proxy (`X-Forwarded-For`, `Forwarded`, Tailscale Funnel) nebo s cizím `Host`, odmítne (403), a `HOST` mimo localhost se bez hesla nespustí. Počítač se serverem musí běžet (v Nastavení macOS → Baterie → Volby zakaž uspání při napájení). **Připojení účtu Google** (OAuth klient typu Desktop) jde dál jen z počítače se serverem přes `http://127.0.0.1:3000`.
 
 ## Připojení účtu YouTube (import nových zhlédnutí)
 

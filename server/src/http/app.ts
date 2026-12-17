@@ -1,3 +1,4 @@
+import { Auth, clearedCookie, clientAddress, isRemote, sessionCookie, sessionToken, viaHttps } from './auth.ts';
 import type { PGlite } from '@electric-sql/pglite';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -70,9 +71,13 @@ export interface AppOptions {
   model: string | null;
   /** Složka se sestaveným Angular klientem; pokud existuje, server ji obsluhuje. */
   staticDir?: string | null;
+  /** Přihlášení heslem (`APP_PASSWORD`); `null` = jen tento počítač, požadavky zvenku se odmítnou. */
+  auth?: Auth | null;
 }
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** Zpomalení po špatném hesle (k omezení pokusů na adresu). */
+const LOGIN_FAILURE_DELAY_MS = 400;
 /** Export historie za roky sledování může mít desítky MB. */
 const MAX_HISTORY_BYTES = 200 * 1024 * 1024;
 const UUID = '[0-9a-f-]{36}';
@@ -333,8 +338,44 @@ export function createApp(options: AppOptions): Server {
     const method = req.method ?? 'GET';
     let match: RegExpMatchArray | null;
 
+    const auth = options.auth ?? null;
+    if (!auth && isRemote(req)) {
+      throw new HttpError(403, 'REMOTE_DISABLED', 'Server je bez hesla dostupný jen z tohoto počítače. Nastav APP_PASSWORD v server/.env.');
+    }
+
     if (method === 'GET' && path === '/api/health') {
       return send(res, 200, { ok: true });
+    }
+
+    if (method === 'GET' && path === '/api/auth/status') {
+      return send(res, 200, { required: auth !== null, authenticated: auth === null || auth.verify(sessionToken(req)) });
+    }
+
+    if (method === 'POST' && path === '/api/auth/login') {
+      if (!auth) return send(res, 200, { required: false, token: null });
+      const client = clientAddress(req);
+      if (auth.blocked(client)) throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Příliš mnoho špatných pokusů. Zkus to za 15 minut.');
+      const body = (await readJson(req)) as { password?: unknown } | null;
+      const password = typeof body?.password === 'string' ? body.password : '';
+      if (!auth.checkPassword(password)) {
+        auth.recordFailure(client);
+        await new Promise((resolve) => setTimeout(resolve, LOGIN_FAILURE_DELAY_MS));
+        throw new HttpError(401, 'WRONG_PASSWORD', 'Špatné heslo.');
+      }
+      const session = auth.issue();
+      res.setHeader('set-cookie', sessionCookie(session.token, session.maxAgeS, viaHttps(req)));
+      return send(res, 200, { required: true, token: session.token });
+    }
+
+    if (method === 'POST' && path === '/api/auth/logout') {
+      res.setHeader('set-cookie', clearedCookie(viaHttps(req)));
+      return send(res, 200, { ok: true });
+    }
+
+    // Všechno ostatní z API jen s relací. Statické soubory webu (bez dat) jsou volné,
+    // aby se dala načíst přihlašovací stránka.
+    if (auth && path.startsWith('/api/') && !auth.verify(sessionToken(req))) {
+      throw new HttpError(401, 'AUTH_REQUIRED', 'Přihlas se.');
     }
 
     if (method === 'GET' && path === '/api/config') {

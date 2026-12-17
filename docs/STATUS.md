@@ -14,7 +14,7 @@ Produkt pro lidi, kteří se hodně učí z YouTube; zatím ho používá jen au
 
 ## Funguje (ověřeno)
 
-Server: 173 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
+Server: 176 automatických testů (`npm test`) a typová kontrola (`npm run typecheck`).
 
 Denní rozpočet na Gemini (`GEMINI_DAILY_BUDGET_TOKENS`, výchozí 2 mil. tokenů) a automatické zálohy databáze (`server/data/backups`, 7 posledních) – v testech ověřené, první záloha na skutečných datech 123 MB (databáze 312 MB), jde načíst.
 
@@ -69,12 +69,13 @@ Záznam používání (Útrata a používání) – sbírá data od 12. 12. 2026
 7. **Data Portability API se skutečným účtem** (předpoklad pro mobil): dostupnost v ČR, doba exportu, obsah ZIPu, `accessType` po volbě 30/180 dní, chování po 7 dnech v režimu Testing.
 8. **Konce segmentů a věrnost popisů obrazu** přehráním; přesnost časů (1 video: začátky o 1–11 s později).
 9. **Batch API:** pilot na více videích, než se zapne (jeden pokus vrátil prázdné `segments`).
-10. Původní přílohy `gemini-api-vysledek.json` / `gemini-batch-vysledek.json` a `work/gemini-request.json` nebyly k dispozici; fixtures jsou syntetické a prompt napsaný znovu podle popisu.
+10. **Přístup zvenku přes Tailscale Funnel** se skutečnou adresou (přihlášení, cookie `Secure`, rozšíření 0.10 s HTTPS serverem); ověřeno jen lokálně s heslem.
+11. Původní přílohy `gemini-api-vysledek.json` / `gemini-batch-vysledek.json` a `work/gemini-request.json` nebyly k dispozici; fixtures jsou syntetické a prompt napsaný znovu podle popisu.
 
 ## Mimo rozsah (vědomě)
 
 - **Mobil:** zachycení sledování z mobilní aplikace YouTube (jen Data Portability API se zpožděním ~24 h), doručení přínosu do telefonu (notifikace). Plánováno jako v2.
-- **Onboarding pro cizí uživatele:** přihlášení, více uživatelů, Supabase s RLS, nasazení mimo localhost, ověření aplikace u Google (dnes ruční nastavení Google Cloud Console). Schéma odděluje sdílená a osobní data (`user_id`).
+- **Onboarding pro cizí uživatele:** více uživatelů (přihlášení heslem pro jednoho uživatele zvenku už je, viz README), Supabase s RLS, nasazení mimo localhost, ověření aplikace u Google (dnes ruční nastavení Google Cloud Console). Schéma odděluje sdílená a osobní data (`user_id`).
 - Přepočet tokenů na cenu v aplikaci (ceník nemá být natvrdo v kódu; ukládá se `usageMetadata`).
 - Mazání videí z knihovny, export dat, retence.
 - Testy Angular komponent (UI ověřené Playwrightem mimo repozitář).

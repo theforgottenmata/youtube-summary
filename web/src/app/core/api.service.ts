@@ -40,6 +40,19 @@ import type {
 export class ApiService {
   readonly #http = inject(HttpClient);
 
+  /** Přihlášení heslem; server nastaví cookie relace. */
+  login(password: string): Promise<void> {
+    return firstValueFrom(this.#http.post('/api/auth/login', { password })).then(() => undefined);
+  }
+
+  logout(): Promise<void> {
+    return firstValueFrom(this.#http.post('/api/auth/logout', {})).then(() => undefined);
+  }
+
+  authStatus(): Promise<{ required: boolean; authenticated: boolean }> {
+    return firstValueFrom(this.#http.get<{ required: boolean; authenticated: boolean }>('/api/auth/status'));
+  }
+
   config(): Promise<ApiConfig> {
     return firstValueFrom(this.#http.get<ApiConfig>('/api/config'));
   }
