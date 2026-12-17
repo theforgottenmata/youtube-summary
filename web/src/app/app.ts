@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ApiService } from './core/api.service';
 
@@ -39,6 +39,7 @@ function activityPage(url: string): string | null {
           <a routerLink="/discover" routerLinkActive="active">Objevuj</a>
           <a routerLink="/search" routerLinkActive="active">Hledat a ptát se</a>
           <a routerLink="/usage" routerLinkActive="active">Útrata</a>
+          @if (authRequired()) { <button type="button" class="logout" (click)="logout()">Odhlásit</button> }
         </nav>
       </div>
     </header>
@@ -78,6 +79,8 @@ function activityPage(url: string): string | null {
       transition: color 150ms var(--ease), background 150ms var(--ease), box-shadow 150ms var(--ease);
     }
     nav a:hover { color: var(--fg); }
+    .logout { border: 0; background: none; font: inherit; color: var(--muted); cursor: pointer; padding: 0.4rem 0.75rem; white-space: nowrap; }
+    .logout:hover { color: var(--fg); }
     nav a.active { color: var(--fg); background: var(--surface); box-shadow: var(--shadow-sm), 0 0 0 1px var(--border); }
     @media (max-width: 760px) {
       .bar { flex-wrap: wrap; row-gap: 0.5rem; }
@@ -88,13 +91,24 @@ function activityPage(url: string): string | null {
   `,
 })
 export class App {
+  readonly #api = inject(ApiService);
+  readonly #router = inject(Router);
+  /** Server s heslem: v menu je „Odhlásit“. */
+  protected readonly authRequired = signal(false);
+
   constructor() {
-    const api = inject(ApiService);
+    const api = this.#api;
+    void api.authStatus().then((s) => this.authRequired.set(s.required), () => undefined);
     const sub = inject(Router).events.subscribe((e) => {
       if (!(e instanceof NavigationEnd)) return;
       const page = activityPage(e.urlAfterRedirects);
       if (page) api.recordActivity({ kind: 'page', page });
     });
     inject(DestroyRef).onDestroy(() => sub.unsubscribe());
+  }
+
+  protected async logout(): Promise<void> {
+    await this.#api.logout().catch(() => undefined);
+    await this.#router.navigate(['/login']);
   }
 }

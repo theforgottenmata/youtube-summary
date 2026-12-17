@@ -1,3 +1,4 @@
+import { Auth, MIN_PASSWORD_LENGTH } from './http/auth.ts';
 import { loadConfig } from './config.ts';
 import { openDatabaseOrExit } from './db/database.ts';
 import { Repository } from './db/repository.ts';
@@ -201,6 +202,15 @@ const feed = new FeedService({
 });
 
 const search = new SearchService({ repository, embedder });
+// Bez hesla jen na tomto počítači: naslouchat jinde by data pustilo do sítě.
+const loopback = ['127.0.0.1', 'localhost', '::1'].includes(config.host);
+if (!config.appPassword && !loopback) {
+  console.error(`HOST=${config.host} vyžaduje APP_PASSWORD (aspoň ${MIN_PASSWORD_LENGTH} znaků) v server/.env.`);
+  process.exit(1);
+}
+const auth = config.appPassword ? new Auth(config.appPassword) : null;
+if (auth) console.log('Přihlášení heslem je zapnuté (APP_PASSWORD).');
+
 const server = createApp({
   db,
   personal: new PersonalService({ db, imports: service }),
@@ -238,6 +248,7 @@ const server = createApp({
   userId: config.userId,
   model: analyzer?.model ?? null,
   staticDir: config.staticDir,
+  auth,
 });
 
 // Embeddingy: doplnit stávající analýzy po startu a pak pravidelně (po chybě další pokus).

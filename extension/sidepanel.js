@@ -1,6 +1,6 @@
 // Boční panel vedle YouTube: o čem video je (náhled), přínos, novost a stav analýzy.
 // Klik na čas posune přehrávač YouTube v záložce; přeskakování dělá content.js.
-import { DEFAULTS, loadSettings, normalizeServerUrl } from './settings.js';
+import { DEFAULTS, isLocalServer, loadSettings, normalizeServerUrl, serverFetch } from './settings.js';
 
 const settings = await loadSettings();
 const root = document.getElementById('root');
@@ -57,7 +57,7 @@ function ago(date) {
 }
 
 async function api(path, init) {
-  const res = await fetch(`${settings.serverUrl}${path}`, init);
+  const res = await serverFetch(settings.serverUrl, `${path}`, init);
   const body = await res.json().catch(() => null);
   if (!res.ok) throw Object.assign(new Error(body?.error?.message ?? `HTTP ${res.status}`), { code: body?.error?.code });
   return body;
@@ -633,9 +633,12 @@ const REQUEST_STALE_MS = 60_000;
 async function checkServer() {
   const el = document.getElementById('server-state');
   try {
-    const res = await fetch(`${settings.serverUrl}/api/health`);
-    el.textContent = res.ok ? 'server běží' : `chyba ${res.status}`;
-    el.className = `chip ${res.ok ? 'ok' : 'bad'}`;
+    const res = await serverFetch(settings.serverUrl, `/api/auth/status`);
+    const status = res.ok ? await res.json() : null;
+    const loggedOut = status?.required && !status.authenticated;
+    el.textContent = loggedOut ? 'přihlas se v Nastavení' : res.ok || res.status === 404 ? 'server běží' : `chyba ${res.status}`;
+    el.className = `chip ${loggedOut ? 'warn' : res.ok || res.status === 404 ? 'ok' : 'bad'}`;
+    if (loggedOut) form.closest('details').open = true;
   } catch {
     el.textContent = 'server neběží';
     el.className = 'chip bad';
@@ -665,7 +668,7 @@ async function refreshStale(recent) {
       if (!BUSY.has(e.state)) return e;
       if (!e.videoId) return Date.now() - (e.at ?? 0) > REQUEST_STALE_MS ? { ...e, state: undefined } : e;
       try {
-        const res = await fetch(`${settings.serverUrl}/api/videos/${e.videoId}`);
+        const res = await serverFetch(settings.serverUrl, `/api/videos/${e.videoId}`);
         if (!res.ok) return e;
         const detail = await res.json();
         const run = detail.runs?.[0];
@@ -691,7 +694,12 @@ form.addEventListener('submit', async (event) => {
   const saved = document.getElementById('saved');
   const serverUrl = normalizeServerUrl(form.serverUrl.value);
   if (!serverUrl) {
-    saved.textContent = 'Server musí být http://127.0.0.1:… nebo http://localhost:…';
+    saved.textContent = 'Server musí být http://127.0.0.1:…, http://localhost:… nebo https://…';
+    return;
+  }
+  // Oprávnění k serveru zvenku: žádost musí padnout hned v reakci na klik (před prvním await).
+  if (!isLocalServer(serverUrl) && !(await chrome.permissions.request({ origins: [`${serverUrl}/*`] }))) {
+    saved.textContent = 'Bez oprávnění k adrese serveru se rozšíření nepřipojí.';
     return;
   }
   const threshold = Number(form.thresholdSeconds.value);
@@ -702,9 +710,34 @@ form.addEventListener('submit', async (event) => {
     thresholdSeconds: Number.isFinite(threshold) && threshold >= 5 ? Math.round(threshold) : DEFAULTS.thresholdSeconds,
     serverUrl,
   });
+  settings.serverUrl = serverUrl;
   saved.textContent = 'Uloženo.';
+  const password = form.password.value;
+  if (password) {
+    form.password.value = '';
+    saved.textContent = await login(serverUrl, password);
+  }
   void checkServer();
+  void render();
 });
+
+/** Heslo se pošle jen jednou; uloží se token relace (platí 90 dní). */
+async function login(serverUrl, password) {
+  try {
+    const res = await fetch(`${serverUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) return body?.error?.message ?? `Přihlášení selhalo (HTTP ${res.status}).`;
+    if (!body?.token) return 'Uloženo. Server heslo nevyžaduje.';
+    await chrome.storage.local.set({ authToken: body.token });
+    return 'Uloženo a přihlášeno.';
+  } catch {
+    return 'Server není dostupný.';
+  }
+}
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes.recent) renderRecent(changes.recent.newValue);

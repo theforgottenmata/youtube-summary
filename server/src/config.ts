@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 export interface Config {
   port: number;
   host: string;
+  /** Heslo pro přístup zvenku (Tailscale Funnel…); `null` = jen tento počítač. */
+  appPassword: string | null;
   dataDir: string;
   geminiApiKey: string | null;
   geminiModel: string;
@@ -67,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env['PORT'] ?? 3000),
     // Bez přihlášení: výchozí naslouchání jen na localhostu.
     host: env['HOST'] ?? '127.0.0.1',
+    appPassword: env['APP_PASSWORD']?.trim() || null,
     dataDir: env['DATA_DIR'] ?? `${serverRoot}data/pglite`,
     geminiApiKey: env['GEMINI_API_KEY']?.trim() || null,
     geminiModel: env['GEMINI_MODEL']?.trim() || 'gemini-4-hydrogen',
